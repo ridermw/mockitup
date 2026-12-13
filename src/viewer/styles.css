@@ -1304,3 +1304,58 @@ code {
 .tt-flow.fs-blocked .tt-fs {
   color: var(--risk);
 }
+
+/* Assembly stage: console controls and cartridge shelf. */
+.action-bar {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--panel);
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  max-width: 100%;
+}
+.action-bar[hidden] {
+  display: none;
+}
+.ab-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ab-cart,
+.ab-act {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 10px;
+  font: 600 12px/1 var(--mono);
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ab-cart {
+  border-left: 8px solid var(--cart);
+}
+.ab-cart[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--canvas);
+}
+.ab-act {
+  font-size: 15px;
+}
+.ab-cart:focus-visible,
+.ab-act:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (max-width: 720px) {
+  .ab-cart {
+    padding: 0 8px;
+    font-size: 11px;
+  }
+}

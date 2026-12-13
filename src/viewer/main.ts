@@ -1,8 +1,9 @@
 import './styles.css';
-import type { ClaimStatus, Diagnostic, Metric, MetricStatus, Phase, Scene, Storyboard, VisualStyle } from '../core/types';
+import type { ClaimStatus, Diagnostic, Metric, MetricStatus, PartAction, Phase, Scene, Storyboard, VisualStyle } from '../core/types';
 import { PALETTES, WORLDS, WORLD_LABELS, isWorld, type ThemeName, type WorldName } from './theme';
 import { escapeHtml, inline, paragraphs } from './md';
 import { World, webglAvailable } from './world';
+import { CARTRIDGES } from './live-screen';
 
 type Mode = 'presenter' | 'playback';
 type Tab = 'script' | 'constraints';
@@ -140,6 +141,7 @@ root.innerHTML = `
     <div class="scene-chip" id="scene-chip" aria-live="polite" data-obstacle="chip"></div>
     <div class="dock">
       <section class="user-view" id="user-view" aria-label="User View" aria-live="polite" data-obstacle="user" hidden></section>
+      <div class="action-bar" id="action-bar" role="group" aria-label="Console controls" data-obstacle="actions" hidden></div>
       <div class="legend" id="legend" aria-label="Legend" data-obstacle="legend"></div>
     </div>
     <div class="captions" id="captions" aria-live="polite" data-obstacle="captions" hidden></div>
@@ -844,6 +846,69 @@ function cycleNodeFocus(dir: 1 | -1) {
   next.focus();
 }
 
+// ---------------- assembly actions ----------------
+
+const actionBar = document.getElementById('action-bar') as HTMLDivElement;
+const ACTION_LABELS: Partial<Record<PartAction, [string, string]>> = {
+  'dpad:up': ['\u25B2', 'D-pad up'],
+  'dpad:left': ['\u25C0', 'D-pad left'],
+  'dpad:down': ['\u25BC', 'D-pad down'],
+  'dpad:right': ['\u25B6', 'D-pad right'],
+  'btn:a': ['A', 'A button'],
+  'btn:b': ['B', 'B button'],
+  'btn:start': ['Start', 'Start button'],
+};
+
+function sceneActions(): Set<PartAction> {
+  const out = new Set<PartAction>();
+  for (const n of sb?.scope.nodes ?? []) if (n.part?.action) out.add(n.part.action);
+  return out;
+}
+
+function runPartAction(cmd: PartAction, id?: string) {
+  if (!world) return;
+  if (cmd === 'toggle:explode') return toggle('explode');
+  if (cmd === 'toggle:xray') return toggle('xray');
+  world.pressAction(cmd, id);
+  world.screenAction(cmd);
+  renderActionBar();
+}
+
+function renderActionBar() {
+  const show = !!world?.isAssembly && (world.hasLiveScreen || sceneActions().size > 0);
+  actionBar.hidden = !show;
+  if (!show || !world) {
+    actionBar.innerHTML = '';
+    return;
+  }
+  const cur = world.liveScreenState()?.cartridge ?? -1;
+  const acts = sceneActions();
+  const carts = world.hasLiveScreen
+    ? `<div class="ab-row" role="group" aria-label="Cartridges">${CARTRIDGES.map(
+        (c, i) => `<button type="button" class="ab-cart" data-cart="${i}" aria-pressed="${i === cur}" style="--cart:${c.color}">${escapeHtml(c.title)}</button>`,
+      ).join('')}</div>`
+    : '';
+  const pads = (Object.keys(ACTION_LABELS) as PartAction[])
+    .filter((a) => acts.has(a))
+    .map((a) => `<button type="button" class="ab-act" data-act="${a}" aria-label="${ACTION_LABELS[a]![1]}" title="${ACTION_LABELS[a]![1]}">${ACTION_LABELS[a]![0]}</button>`)
+    .join('');
+  actionBar.innerHTML = carts + (pads ? `<div class="ab-row" role="group" aria-label="Controls">${pads}</div>` : '');
+}
+
+actionBar.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest('button');
+  if (!b || !world) return;
+  if (b.dataset.cart) {
+    world.selectCartridge(Number(b.dataset.cart));
+    world.pressAction('cart:next');
+    renderActionBar();
+    (actionBar.querySelector(`[data-cart="${b.dataset.cart}"]`) as HTMLButtonElement | null)?.focus();
+  } else if (b.dataset.act) {
+    runPartAction(b.dataset.act as PartAction);
+    (actionBar.querySelector(`[data-act="${b.dataset.act}"]`) as HTMLButtonElement | null)?.focus();
+  }
+});
+
 let downAt: { x: number; y: number } | null = null;
 el.stage.addEventListener('pointermove', (e) => {
   if (!world || tipPinned || e.pointerType === 'touch' || (e.target as HTMLElement).tagName !== 'CANVAS') return;
@@ -863,6 +928,12 @@ el.stage.addEventListener('pointerup', (e) => {
   downAt = null;
   if (moved) return;
   const id = world.pickNode(e.clientX, e.clientY);
+  const act = id ? world.partAction(id) : null;
+  if (id && act) {
+    runPartAction(act, id);
+    showTooltip(id);
+    return;
+  }
   if (id && !(tipPinned && tipId === id)) showTooltip(id, true);
   else showTooltip(null);
 });
@@ -969,6 +1040,14 @@ document.addEventListener('keydown', (e) => {
     default: {
       const k = e.key.toLowerCase();
       if (/^[1-9]$/.test(k)) return goTo(Number(k) - 1);
+      if (world?.isAssembly && !actionBar.hidden) {
+        const keyAct: Record<string, PartAction> = { i: 'dpad:up', j: 'dpad:left', k: 'dpad:down', l: 'dpad:right' };
+        if (e.key === 'Enter' && !onButton) keyAct.enter = 'btn:a';
+        if (keyAct[k]) {
+          e.preventDefault();
+          return runPartAction(keyAct[k]);
+        }
+      }
       const map: Record<string, () => void> = {
         v: () => setStyle(state.style === 'drafting' ? 'anthropomorphic' : 'drafting'),
         w: () => setWorld(WORLDS[(WORLDS.indexOf(state.world) + 1) % WORLDS.length]),
@@ -1041,8 +1120,10 @@ function mountWorld() {
     positionTooltip();
   };
   world.onFirstFrame = () => showMessage('none');
+  world.onCartridge = () => renderActionBar();
   world.setScene(state.scene, true);
   renderNodeNav();
+  renderActionBar();
 }
 
 function loadStoryboard(next: Storyboard, keepScene: boolean) {
@@ -1137,6 +1218,15 @@ window.__mockitup = {
     return webglError;
   },
   snapshot: () => world?.snapshot() ?? null,
+  liveScreen: () => world?.liveScreenState() ?? null,
+  partAction: (cmd: PartAction, id?: string) => runPartAction(cmd, id),
+  selectCartridge: (i: number) => {
+    world?.selectCartridge(i);
+    renderActionBar();
+  },
+  get isAssembly() {
+    return !!world?.isAssembly;
+  },
   goTo,
   setMode,
   setPlaying,

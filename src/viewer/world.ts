@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { Callout, ClaimStatus, FlowState, NodeState, Scene, Storyboard, SystemNode, Flow, VisualStyle } from '../core/types';
+import type { Callout, ClaimStatus, FlowState, NodeState, PartAction, Scene, ScreenPreset, Storyboard, SystemNode, Flow, VisualStyle } from '../core/types';
 import { PALETTES, TUNING, type Palette, type ThemeName, type WorldName, type WorldTuning } from './theme';
 import { SimulationController } from './sim';
 import { contactShadowTexture, courierFigure, FIGURE_HEIGHT, HAND_POS, nodeShape, stripeTexture, type CourierFigure, type ShapeSpec } from './shapes';
 import { escapeHtml } from './md';
+import { buildPart, partFill, partInk, type PartBuild, type PartLook } from './assembly-shapes';
+import { CARTRIDGES, LiveScreen, type LiveScreenSnapshot } from './live-screen';
 
 export const LAYER_GAP = 2.6;
 export const EXPLODE_FACTOR = 2.1;
@@ -12,6 +14,9 @@ const PLATE_T = 0.08;
 const PLATE_MARGIN = 1.6;
 const FLOW_RADIUS = 0.04;
 const CAMERA_MS = 600;
+/** Assembly stage: distance between neighbor layers along the explode axis, per unit of explode. */
+const ASSEMBLY_GAP = 1.15;
+const PRESS_MS = 240;
 
 interface Rect {
   x: number;
@@ -71,6 +76,8 @@ interface NodeView {
   tgt: Visual & { dashed: boolean; ring: boolean };
   state: NodeState;
   planned: boolean;
+  /** Assembly part data. Null for diorama nodes. */
+  part: { build: PartBuild; fill: string; ink: string; pressAt: number } | null;
 }
 
 interface FlowView {
@@ -127,6 +134,13 @@ export interface WorldSnapshot {
   /** Stage-pixel anchors of active, bottleneck, and added nodes. */
   activeAnchors: Array<{ id: string; x: number; y: number }>;
   camera: [number, number, number];
+  /** Assembly stage only: world position of each part. */
+  parts: Record<string, [number, number, number]>;
+}
+
+export interface LiveScreenState extends LiveScreenSnapshot {
+  distinctColors: number;
+  cartridgeTitle: string;
 }
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -140,6 +154,8 @@ export class World {
   readonly controls: OrbitControls;
   onTick: ((dtSec: number) => void) | null = null;
   onFirstFrame: (() => void) | null = null;
+  /** Called when the live screen changes cartridge. */
+  onCartridge: ((index: number) => void) | null = null;
 
   private palette: Palette;
   private settings: WorldSettings;
@@ -172,6 +188,13 @@ export class World {
   private ambient: THREE.HemisphereLight;
   private sun: THREE.DirectionalLight;
   private disposed = false;
+  private assembly = false;
+  private axis: 'x' | 'y' | 'z' = 'y';
+  private liveScreen: LiveScreen | null = null;
+  private initialPreset: ScreenPreset = 'space-arcade';
+  private rails: THREE.LineSegments | null = null;
+  private railMat = new THREE.LineDashedMaterial({ transparent: true, dashSize: 0.14, gapSize: 0.1, depthWrite: false });
+  private backdrop: THREE.CanvasTexture | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -180,6 +203,8 @@ export class World {
     settings: WorldSettings,
   ) {
     this.settings = { ...settings };
+    this.assembly = sb.meta.stage === 'assembly';
+    this.axis = sb.meta.explodeAxis ?? (this.assembly ? 'z' : 'y');
     this.palette = PALETTES[settings.world][settings.theme];
     this.tuning = TUNING[settings.world][settings.theme];
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
@@ -195,7 +220,7 @@ export class World {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = !settings.reducedMotion;
     this.controls.dampingFactor = 0.12;
-    this.controls.maxPolarAngle = Math.PI * 0.49;
+    this.controls.maxPolarAngle = this.assembly ? Math.PI * 0.88 : Math.PI * 0.49;
     this.controls.addEventListener('start', () => {
       this.userMoved = true;
       this.tween = null;
@@ -243,57 +268,65 @@ export class World {
     const cx = (this.bounds.minX + this.bounds.maxX) / 2;
     const cz = (this.bounds.minZ + this.bounds.maxZ) / 2;
 
-    // Diorama slab: base block plus an inset top plate for a beveled profile.
-    const top = new THREE.MeshStandardMaterial({ roughness: 0.95 });
-    const side = new THREE.MeshStandardMaterial({ roughness: 0.95 });
-    const edge = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.9 });
-    this.slabMats = { top, side, edge };
-    const baseGeom = new THREE.BoxGeometry(W + 1.4, 0.5, D + 1.4);
-    const base = new THREE.Mesh(baseGeom, [side, side, top, side, side, side]);
-    base.position.set(cx, -0.55, cz);
-    base.receiveShadow = true;
-    const baseEdges = new THREE.LineSegments(new THREE.EdgesGeometry(baseGeom), edge);
-    baseEdges.position.copy(base.position);
-    const capGeom = new THREE.BoxGeometry(W + 0.8, 0.08, D + 0.8);
-    const cap = new THREE.Mesh(capGeom, top);
-    cap.position.set(cx, -0.26, cz);
-    cap.receiveShadow = true;
-    const capEdges = new THREE.LineSegments(new THREE.EdgesGeometry(capGeom), edge);
-    capEdges.position.copy(cap.position);
-    this.slab.add(base, baseEdges, cap, capEdges);
-    this.gridLines = new THREE.LineSegments(this.draftGrid(W + 0.8, D + 0.8, 0.5), this.gridMat);
-    this.gridLines.position.set(cx, -0.215, cz);
-    this.gridLines.visible = false;
-    this.slab.add(this.gridLines);
+    if (!this.assembly) {
+      // Diorama slab: base block plus an inset top plate for a beveled profile.
+      const top = new THREE.MeshStandardMaterial({ roughness: 0.95 });
+      const side = new THREE.MeshStandardMaterial({ roughness: 0.95 });
+      const edge = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.9 });
+      this.slabMats = { top, side, edge };
+      const baseGeom = new THREE.BoxGeometry(W + 1.4, 0.5, D + 1.4);
+      const base = new THREE.Mesh(baseGeom, [side, side, top, side, side, side]);
+      base.position.set(cx, -0.55, cz);
+      base.receiveShadow = true;
+      const baseEdges = new THREE.LineSegments(new THREE.EdgesGeometry(baseGeom), edge);
+      baseEdges.position.copy(base.position);
+      const capGeom = new THREE.BoxGeometry(W + 0.8, 0.08, D + 0.8);
+      const cap = new THREE.Mesh(capGeom, top);
+      cap.position.set(cx, -0.26, cz);
+      cap.receiveShadow = true;
+      const capEdges = new THREE.LineSegments(new THREE.EdgesGeometry(capGeom), edge);
+      capEdges.position.copy(cap.position);
+      this.slab.add(base, baseEdges, cap, capEdges);
+      this.gridLines = new THREE.LineSegments(this.draftGrid(W + 0.8, D + 0.8, 0.5), this.gridMat);
+      this.gridLines.position.set(cx, -0.215, cz);
+      this.gridLines.visible = false;
+      this.slab.add(this.gridLines);
 
-    const shadow = new THREE.Mesh(
-      new THREE.PlaneGeometry((W + 1.4) * 1.5, (D + 1.4) * 1.6),
-      new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
-    );
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.set(cx, -0.81, cz + 0.3);
-    this.shadowPlane = shadow;
-    this.scene.add(shadow);
+      const shadow = new THREE.Mesh(
+        new THREE.PlaneGeometry((W + 1.4) * 1.5, (D + 1.4) * 1.6),
+        new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
+      );
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.set(cx, -0.81, cz + 0.3);
+      this.shadowPlane = shadow;
+      this.scene.add(shadow);
 
-    // Layer plates.
-    for (const l of layers) {
-      const geom = new THREE.BoxGeometry(W, PLATE_T, D);
-      const mat = new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.9, depthWrite: false });
-      const mesh = new THREE.Mesh(geom, mat);
-      mesh.receiveShadow = true;
-      mesh.position.set(cx, 0, cz);
-      const edgeMat = new THREE.LineBasicMaterial({ transparent: true });
-      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geom), edgeMat);
-      mesh.add(edges);
-      const ticks = new THREE.LineSegments(this.cornerTicks(W, D), edgeMat);
-      mesh.add(ticks);
-      const label = this.makeLabel('lbl layer', `<span class="mono">L${l.order}</span> ${escapeHtml(l.label)}`);
-      this.scene.add(mesh);
-      this.plates.push({ id: l.id, order: l.order, mesh, mat, edges, edgeMat, ticks, label });
+      // Layer plates.
+      for (const l of layers) {
+        const geom = new THREE.BoxGeometry(W, PLATE_T, D);
+        const mat = new THREE.MeshStandardMaterial({ transparent: true, roughness: 0.9, depthWrite: false });
+        const mesh = new THREE.Mesh(geom, mat);
+        mesh.receiveShadow = true;
+        mesh.position.set(cx, 0, cz);
+        const edgeMat = new THREE.LineBasicMaterial({ transparent: true });
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geom), edgeMat);
+        mesh.add(edges);
+        const ticks = new THREE.LineSegments(this.cornerTicks(W, D), edgeMat);
+        mesh.add(ticks);
+        const label = this.makeLabel('lbl layer', `<span class="mono">L${l.order}</span> ${escapeHtml(l.label)}`);
+        this.scene.add(mesh);
+        this.plates.push({ id: l.id, order: l.order, mesh, mat, edges, edgeMat, ticks, label });
+      }
+    } else {
+      this.buildAssemblyChrome();
     }
 
     // Nodes.
     for (const n of nodes) {
+      if (n.part) {
+        this.buildPartNode(n);
+        continue;
+      }
       const shape = nodeShape(n.type);
       const group = new THREE.Group();
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0, transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
@@ -338,6 +371,7 @@ export class World {
         tgt: { ...v(), dashed: false, ring: false },
         state: n.initialState,
         planned: false,
+        part: null,
       });
     }
 
@@ -384,6 +418,156 @@ export class World {
         tgt: { presence: 0, opacity: 0, color: new THREE.Color() },
       });
     }
+  }
+
+  private get authoredWorld(): WorldName {
+    return this.sb.meta.designLanguage ?? 'paper-drafting';
+  }
+
+  private partLook(fill: string, ink: string): PartLook {
+    return { world: this.settings.world, theme: this.settings.theme, palette: this.palette, fill, ink };
+  }
+
+  private buildAssemblyChrome() {
+    this.rails = new THREE.LineSegments(new THREE.BufferGeometry(), this.railMat);
+    this.rails.frustumCulled = false;
+    this.scene.add(this.rails);
+    const nodes = this.sb.scope.nodes;
+    const shot = nodes.find((n) => n.part?.screen && n.part.shape === 'screen') ?? nodes.find((n) => n.part?.screen);
+    if (shot?.part?.screen) {
+      this.initialPreset = shot.part.screen;
+      this.liveScreen = new LiveScreen(shot.part.screen, this.settings.reducedMotion);
+      this.liveScreen.onCartridge = (i) => {
+        this.drawStickers(i);
+        this.onCartridge?.(i);
+      };
+    }
+  }
+
+  private drawStickers(index: number) {
+    const c = CARTRIDGES[index] ?? CARTRIDGES[0];
+    for (const v of this.nodes.values()) v.part?.build.sticker?.draw(c.title, c.color, c.ink);
+  }
+
+  /** Builds one assembly part. Parts reuse the node material model, so state and X-Ray styling apply. */
+  private buildPartNode(n: SystemNode) {
+    const spec = n.part!;
+    const fill = partFill(spec, this.settings.world, this.authoredWorld);
+    const ink = partInk(spec, this.settings.world, this.authoredWorld, this.palette);
+    const build = buildPart(n.id, spec, this.partLook(fill, ink));
+    const group = new THREE.Group();
+    group.rotation.set(THREE.MathUtils.degToRad(spec.rot[0]), THREE.MathUtils.degToRad(spec.rot[1]), THREE.MathUtils.degToRad(spec.rot[2]));
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0.05, transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    const edgeMat = new THREE.LineBasicMaterial({ transparent: true });
+    const dashMat = new THREE.LineDashedMaterial({ transparent: true, dashSize: 0.08, gapSize: 0.06 });
+    const solidEdges: THREE.LineSegments[] = [];
+    const dashEdges: THREE.LineSegments[] = [];
+    for (const g of build.parts) {
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      const eg = new THREE.EdgesGeometry(g, 30);
+      const solid = new THREE.LineSegments(eg, edgeMat);
+      const dashed = new THREE.LineSegments(eg, dashMat);
+      dashed.computeLineDistances();
+      group.add(solid, dashed);
+      solidEdges.push(solid);
+      dashEdges.push(dashed);
+    }
+    for (const o of build.overlays) {
+      (o.material as THREE.MeshBasicMaterial).transparent = true;
+      group.add(o);
+    }
+    if (build.screenFace && this.liveScreen && spec.screen) {
+      const m = build.screenFace.material as THREE.MeshBasicMaterial;
+      m.map = this.liveScreen.texture;
+      m.color.set('#FFFFFF');
+      m.needsUpdate = true;
+    }
+    if (build.sticker && this.liveScreen) {
+      const c = CARTRIDGES[this.liveScreen.cartridgeIndex];
+      build.sticker.draw(c.title, c.color, c.ink);
+    }
+    const ringMat = new THREE.MeshBasicMaterial({ transparent: true });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(build.radius + 0.12, 0.03, 8, 48), ringMat);
+    ring.position.z = spec.size[2] / 2 + 0.03;
+    group.add(ring);
+    this.scene.add(group);
+    const label = this.makeLabel('lbl node', escapeHtml(n.label));
+    label.dataset.node = n.id;
+    const v = (): Visual => ({ presence: 0, fillOpacity: 1, edgeOpacity: 1, color: new THREE.Color(), edgeColor: new THREE.Color(), lift: 0 });
+    this.nodes.set(n.id, {
+      node: n,
+      shape: { parts: build.parts, height: build.height, radius: build.radius },
+      group,
+      mat,
+      edgeMat,
+      dashMat,
+      solidEdges,
+      dashEdges,
+      ring,
+      ringMat,
+      label,
+      cur: v(),
+      tgt: { ...v(), dashed: false, ring: false },
+      state: n.initialState,
+      planned: false,
+      part: { build, fill, ink, pressAt: -Infinity },
+    });
+  }
+
+  private rethemeParts() {
+    for (const v of this.nodes.values()) {
+      if (!v.part) continue;
+      const spec = v.node.part!;
+      v.part.fill = partFill(spec, this.settings.world, this.authoredWorld);
+      v.part.ink = partInk(spec, this.settings.world, this.authoredWorld, this.palette);
+      v.part.build.retheme(this.partLook(v.part.fill, v.part.ink));
+    }
+    if (this.liveScreen) this.drawStickers(this.liveScreen.cartridgeIndex);
+  }
+
+  /** Full-stage drafted backdrop for the assembly stage: grid plus a soft radial vignette. */
+  private paintBackdrop() {
+    const p = this.palette;
+    const W = 1600;
+    const H = 1000;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = p.canvas;
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = p.grid || p.ink2;
+    for (const [step, alpha] of [
+      [25, 0.16],
+      [125, 0.38],
+    ] as const) {
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = step > 50 ? 1.2 : 0.8;
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += step) {
+        ctx.moveTo(x + 0.5, 0);
+        ctx.lineTo(x + 0.5, H);
+      }
+      for (let y = 0; y <= H; y += step) {
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(W, y + 0.5);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    const g = ctx.createRadialGradient(W / 2, H * 0.45, H * 0.2, W / 2, H / 2, W * 0.62);
+    const shade = this.settings.theme === 'dark' || this.settings.world === 'cyanotype-blueprint' ? '0,0,0' : '60,50,30';
+    g.addColorStop(0, `rgba(${shade},0)`);
+    g.addColorStop(1, `rgba(${shade},0.2)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    this.backdrop?.dispose();
+    this.backdrop = new THREE.CanvasTexture(c);
+    this.backdrop.colorSpace = THREE.SRGBColorSpace;
+    this.scene.background = this.backdrop;
   }
 
   /** Drafted grid on the slab top. Lines are spaced `step` world units apart. */
@@ -436,6 +620,7 @@ export class World {
     for (const v of this.flows.values()) v.state = sc.flowStates[v.flow.id] ?? 'idle';
     this.applyTargets();
     if (instant || this.settings.reducedMotion) this.snapVisuals();
+    if (this.liveScreen) this.liveScreen.setPreset(sc.screenPreset ?? this.initialPreset);
     this.buildCallouts();
     this.userMoved = false;
     this.goToAuthoredView(instant);
@@ -454,12 +639,52 @@ export class World {
     this.settings.world = world;
     this.palette = PALETTES[world][theme];
     this.tuning = TUNING[world][theme];
+    if (this.assembly) this.rethemeParts();
     this.applyTheme();
     this.applyTargets();
     this.snapVisuals();
     for (const c of this.couriers.values()) this.disposeCourier(c);
     this.couriers.clear();
   }
+
+  /** True when the plan uses the assembly stage. */
+  get isAssembly(): boolean {
+    return this.assembly;
+  }
+
+  /** Interactive action of a part, or null. */
+  partAction(id: string): PartAction | null {
+    return this.nodes.get(id)?.node.part?.action ?? null;
+  }
+
+  /** Plays the tactile press animation on one part, or on every part with this action. */
+  pressAction(cmd: PartAction, id?: string) {
+    const now = performance.now();
+    for (const v of this.nodes.values()) {
+      if (!v.part) continue;
+      if (id ? v.node.id === id : v.node.part!.action === cmd) v.part.pressAt = now;
+    }
+  }
+
+  /** Sends an input command to the live screen. Returns true when the screen changes. */
+  screenAction(cmd: PartAction): boolean {
+    return this.liveScreen?.triggerAction(cmd) ?? false;
+  }
+
+  selectCartridge(index: number) {
+    this.liveScreen?.selectCartridge(index);
+  }
+
+  get hasLiveScreen(): boolean {
+    return !!this.liveScreen;
+  }
+
+  liveScreenState(): LiveScreenState | null {
+    if (!this.liveScreen) return null;
+    const snap = this.liveScreen.snapshot();
+    return { ...snap, distinctColors: this.liveScreen.distinctColors(), cartridgeTitle: CARTRIDGES[snap.cartridge]?.title ?? '' };
+  }
+
 
   setStyle(style: VisualStyle) {
     this.settings.style = style;
@@ -485,6 +710,7 @@ export class World {
   setReducedMotion(on: boolean) {
     this.settings.reducedMotion = on;
     this.controls.enableDamping = !on;
+    this.liveScreen?.setReducedMotion(on);
   }
 
   resetCamera() {
@@ -559,6 +785,9 @@ export class World {
           return { id: n.node.id, x: s.x, y: s.y };
         }),
       camera: this.camera.position.toArray() as [number, number, number],
+      parts: Object.fromEntries(
+        [...this.nodes.values()].filter((v) => v.part).map((v) => [v.node.id, v.group.position.toArray().map((x) => Math.round(x * 1000) / 1000) as [number, number, number]]),
+      ),
     };
   }
 
@@ -567,6 +796,9 @@ export class World {
     cancelAnimationFrame(this.raf);
     this.resizeObs.disconnect();
     this.controls.dispose();
+    for (const v of this.nodes.values()) v.part?.build.dispose();
+    this.liveScreen?.dispose();
+    this.backdrop?.dispose();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose?.();
@@ -588,7 +820,8 @@ export class World {
 
   private applyTheme() {
     const p = this.palette;
-    this.scene.background = new THREE.Color(p.canvas);
+    if (this.assembly) this.paintBackdrop();
+    else this.scene.background = new THREE.Color(p.canvas);
     if (this.slabMats) {
       this.slabMats.top.color.set(p.slab);
       this.slabMats.side.color.set(p.slabSide);
@@ -615,6 +848,7 @@ export class World {
       pl.edgeMat.color.set(p.ink2);
     }
     for (const g of this.groups.values()) g.mat.color.set(p.ink2);
+    this.railMat.color.set(this.settings.world === 'cyanotype-blueprint' ? '#CFE3FF' : p.ink2);
     for (const f of this.flows.values()) {
       (f.block.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.color.set(p.risk);
     }
@@ -631,8 +865,9 @@ export class World {
       const planned = sc.claimStatus === 'planned' && (v.node.initialState === 'absent' || s === 'added');
       v.planned = planned;
       t.presence = s === 'absent' ? 0 : 1;
-      t.color.set(p.fill);
-      t.edgeColor.set(p.ink);
+      const base = v.part ? v.part.fill : p.fill;
+      t.color.set(base);
+      t.edgeColor.set(v.part ? v.part.ink : p.ink);
       t.fillOpacity = 1;
       t.edgeOpacity = 1;
       t.lift = 0;
@@ -640,17 +875,18 @@ export class World {
       t.ring = false;
       switch (s) {
         case 'active':
-          t.color.set(p.fillActive).lerp(new THREE.Color(accent), 0.12);
+          if (v.part) t.color.set(base).lerp(new THREE.Color(accent), 0.18);
+          else t.color.set(p.fillActive).lerp(new THREE.Color(accent), 0.12);
           t.edgeColor.set(accent);
           t.lift = 0.12;
           break;
         case 'bottleneck':
-          t.color.set(p.fill).lerp(new THREE.Color(p.risk), 0.38);
+          t.color.set(base).lerp(new THREE.Color(p.risk), 0.38);
           t.edgeColor.set(p.risk);
           t.ring = true;
           break;
         case 'added':
-          t.color.set(p.fill).lerp(new THREE.Color(accent), 0.3);
+          t.color.set(base).lerp(new THREE.Color(accent), 0.3);
           t.edgeColor.set(accent);
           t.lift = 0.12;
           break;
@@ -750,22 +986,64 @@ export class World {
     return this.sb.scope.layers.find((l) => l.id === layerId)?.order ?? 0;
   }
 
+  private axisVec(): THREE.Vector3 {
+    return this.axis === 'x' ? new THREE.Vector3(1, 0, 0) : this.axis === 'z' ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+  }
+
+  /**
+   * Assembly stage: offset of a layer along the explode axis. The first declared layer
+   * moves to the front (+Z or +X) or to the top (+Y). Assembled (explode 1) gives 0.
+   */
+  private layerOffset(order: number, explode: number): number {
+    const orders = this.sb.scope.layers.map((l) => l.order);
+    const mid = (Math.min(...orders) + Math.max(...orders)) / 2;
+    return (order - mid) * ASSEMBLY_GAP * (explode - 1);
+  }
+
+  /** Assembly stage: center of a part for an explode factor, without lift or press. */
+  private partPos(id: string, explode: number): THREE.Vector3 {
+    const v = this.nodes.get(id)!;
+    const at = v.node.part!.at;
+    return new THREE.Vector3(at[0], at[1], at[2]).addScaledVector(this.axisVec(), this.layerOffset(this.layerOrder(v.node.layer), explode));
+  }
+
+  private partBox(id: string, explode: number, pad = 0): THREE.Box3 {
+    const v = this.nodes.get(id)!;
+    const c = this.partPos(id, explode);
+    const [w, h, d] = v.node.part!.size;
+    const half = new THREE.Vector3(w / 2 + pad, h / 2 + pad, d / 2 + pad);
+    return new THREE.Box3(c.clone().sub(half), c.clone().add(half));
+  }
+
+
   nodeBase(id: string): THREE.Vector3 {
     const v = this.nodes.get(id)!;
+    if (v.part) return this.nodeCenter(id).add(new THREE.Vector3(0, -v.shape.height / 2, 0));
     return new THREE.Vector3(v.node.position[0], this.plateY(this.layerOrder(v.node.layer)) + PLATE_T / 2, v.node.position[1]);
   }
 
   nodeTop(id: string): THREE.Vector3 {
     const v = this.nodes.get(id)!;
+    if (v.part) return this.nodeCenter(id).add(new THREE.Vector3(0, v.shape.height / 2 + 0.04, 0));
     return this.nodeBase(id).add(new THREE.Vector3(0, v.shape.height + v.cur.lift, 0));
   }
 
   private nodeCenter(id: string): THREE.Vector3 {
     const v = this.nodes.get(id)!;
+    if (v.part) return this.partPos(id, this.explodeCur).add(new THREE.Vector3(0, 0, v.cur.lift));
     return this.nodeBase(id).add(new THREE.Vector3(0, v.shape.height / 2 + v.cur.lift, 0));
   }
 
   private flowCurve(f: Flow): THREE.Curve<THREE.Vector3> {
+    if (this.assembly) {
+      // Flows arc in front of the parts, so they stay readable over the assembly faces.
+      const front = (id: string) => this.nodeCenter(id).add(new THREE.Vector3(0, 0, (this.nodes.get(id)!.node.part?.size[2] ?? 0) / 2 + 0.06));
+      const a = front(f.from);
+      const b = front(f.to);
+      const mid = a.clone().add(b).multiplyScalar(0.5);
+      mid.z = Math.max(a.z, b.z) + 0.35 + a.distanceTo(b) * 0.18;
+      return new THREE.QuadraticBezierCurve3(a, mid, b);
+    }
     if (this.settings.style === 'anthropomorphic') {
       const a = this.nodeBase(f.from);
       const b = this.nodeBase(f.to);
@@ -804,13 +1082,55 @@ export class World {
       f.block.rotation.set(0, Math.atan2(t.x, t.z), 0);
       this.updateFlowMaterial(f);
     }
+    this.updateRails();
+  }
+
+  /**
+   * Assembly stage: dashed alignment rails along the explode axis at the corners of the
+   * whole assembly, plus a dashed registration frame around each layer.
+   */
+  private updateRails() {
+    if (!this.rails) return;
+    const ax = this.axis;
+    const comp = (v: THREE.Vector3) => (ax === 'x' ? v.x : ax === 'y' ? v.y : v.z);
+    const toV = (u: number, w: number, a: number) => (ax === 'z' ? new THREE.Vector3(u, w, a) : ax === 'x' ? new THREE.Vector3(a, u, w) : new THREE.Vector3(u, a, w));
+    const uw = (v: THREE.Vector3): [number, number] => (ax === 'z' ? [v.x, v.y] : ax === 'x' ? [v.y, v.z] : [v.x, v.z]);
+    const pts: number[] = [];
+    const push = (p: THREE.Vector3, q: THREE.Vector3) => pts.push(p.x, p.y, p.z, q.x, q.y, q.z);
+    const all = new THREE.Box3();
+    const byLayer = new Map<string, THREE.Box3>();
+    for (const v of this.nodes.values()) {
+      if (!v.part || v.cur.presence < 0.5) continue;
+      const b = this.partBox(v.node.id, this.explodeCur, 0.06);
+      all.union(b);
+      byLayer.set(v.node.layer, (byLayer.get(v.node.layer) ?? new THREE.Box3()).union(b));
+    }
+    if (!all.isEmpty()) {
+      const [u0, w0] = uw(all.min);
+      const [u1, w1] = uw(all.max);
+      const a0 = comp(all.min) - 0.3;
+      const a1 = comp(all.max) + 0.3;
+      for (const u of [u0, u1]) for (const w of [w0, w1]) push(toV(u, w, a0), toV(u, w, a1));
+      for (const lb of byLayer.values()) {
+        const a = (comp(lb.min) + comp(lb.max)) / 2;
+        const [lu0, lw0] = uw(lb.min);
+        const [lu1, lw1] = uw(lb.max);
+        const c = [toV(lu0, lw0, a), toV(lu1, lw0, a), toV(lu1, lw1, a), toV(lu0, lw1, a)];
+        for (let i = 0; i < 4; i++) push(c[i], c[(i + 1) % 4]);
+      }
+    }
+    this.rails.geometry.dispose();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    this.rails.geometry = g;
+    this.rails.computeLineDistances();
+    const e = Math.max(0, Math.min(1, (this.explodeCur - 1) / (EXPLODE_FACTOR - 1)));
+    this.railMat.opacity = 0.12 + 0.68 * e;
   }
 
   // ---------------- camera ----------------
 
-  private authoredView(): { pos: THREE.Vector3; target: THREE.Vector3 } {
-    const sc = this.currentScene;
-    const explode = this.settings.explode ? EXPLODE_FACTOR : 1;
+  private dioramaFrame(sc: Scene, explode: number): { box: THREE.Box3; dir: THREE.Vector3; anchors: THREE.Vector3[] } {
     const maxOrder = Math.max(...this.sb.scope.layers.map((l) => l.order));
     const top = maxOrder * LAYER_GAP * explode + 2.0;
     const minX = this.bounds.minX - PLATE_MARGIN;
@@ -821,16 +1141,13 @@ export class World {
     let dir = new THREE.Vector3(0.5, 0.62, 1);
     if (sc.camera.preset === 'isometric') dir = new THREE.Vector3(1, 0.95, 1);
     if (sc.camera.preset === 'top') dir = new THREE.Vector3(0, 1, 0.12);
+    if (sc.camera.preset === 'front') dir = new THREE.Vector3(0, 0.38, 1);
+    if (sc.camera.preset === 'back') dir = new THREE.Vector3(0, 0.5, -1);
+    if (sc.camera.preset === 'hero') dir = new THREE.Vector3(0.7, 0.5, 1);
+    if (sc.camera.preset === 'cutaway') dir = new THREE.Vector3(1, 0.85, 0.55);
     if (sc.camera.preset === 'focus' && sc.camera.focusNodes.length) {
       const pts: THREE.Vector3[] = [];
-      const ids = new Set(sc.camera.focusNodes);
-      for (const c of sc.callouts) {
-        if (c.targetKind === 'node') ids.add(c.target);
-        else if (c.targetKind === 'flow') {
-          const f = this.flows.get(c.target)?.flow;
-          if (f) ids.add(f.from).add(f.to);
-        } else this.groups.get(c.target)?.members.forEach((m) => sc.nodeStates[m] !== 'absent' && ids.add(m));
-      }
+      const ids = this.viewIds(sc);
       for (const id of ids) {
         const v = this.nodes.get(id)!;
         const y = this.layerOrder(v.node.layer) * LAYER_GAP * explode;
@@ -844,6 +1161,64 @@ export class World {
       box = focus;
       dir = new THREE.Vector3(0.45, 0.6, 1);
     }
+    const anchors: THREE.Vector3[] = [];
+    for (const v of this.nodes.values()) {
+      if (sc.nodeStates[v.node.id] === 'absent') continue;
+      const y = this.layerOrder(v.node.layer) * LAYER_GAP * explode;
+      anchors.push(new THREE.Vector3(v.node.position[0], y + v.shape.height + 0.15, v.node.position[1]));
+    }
+    return { box, dir, anchors };
+  }
+
+  private viewIds(sc: Scene): Set<string> {
+    const ids = new Set(sc.camera.focusNodes);
+    for (const c of sc.callouts) {
+      if (c.targetKind === 'node') ids.add(c.target);
+      else if (c.targetKind === 'flow') {
+        const f = this.flows.get(c.target)?.flow;
+        if (f) ids.add(f.from).add(f.to);
+      } else this.groups.get(c.target)?.members.forEach((m) => sc.nodeStates[m] !== 'absent' && ids.add(m));
+    }
+    return ids;
+  }
+
+  private assemblyFrame(sc: Scene, explode: number): { box: THREE.Box3; dir: THREE.Vector3; anchors: THREE.Vector3[] } {
+    const box = new THREE.Box3();
+    const anchors: THREE.Vector3[] = [];
+    for (const v of this.nodes.values()) {
+      if (!v.part || sc.nodeStates[v.node.id] === 'absent') continue;
+      const b = this.partBox(v.node.id, explode, 0.15);
+      box.union(b);
+      anchors.push(new THREE.Vector3((b.min.x + b.max.x) / 2, b.max.y, (b.min.z + b.max.z) / 2));
+    }
+    if (box.isEmpty()) box.set(new THREE.Vector3(-2, -2, -2), new THREE.Vector3(2, 2, 2));
+    const dirs: Record<string, THREE.Vector3> = {
+      overview: new THREE.Vector3(0.28, 0.22, 1),
+      front: new THREE.Vector3(0, 0.06, 1),
+      back: new THREE.Vector3(-0.15, 0.12, -1),
+      hero: new THREE.Vector3(0.62, 0.3, 1),
+      isometric: new THREE.Vector3(1, 0.8, 1),
+      cutaway: new THREE.Vector3(1.25, 0.5, 0.8),
+      top: new THREE.Vector3(0, 1, 0.14),
+      focus: new THREE.Vector3(0.35, 0.18, 1),
+    };
+    const dir = (dirs[sc.camera.preset] ?? dirs.overview).clone();
+    if (sc.camera.preset === 'focus' && sc.camera.focusNodes.length) {
+      const focus = new THREE.Box3();
+      for (const id of this.viewIds(sc)) if (this.nodes.get(id)?.part) focus.union(this.partBox(id, explode, 0.4));
+      if (!focus.isEmpty()) {
+        focus.min.lerp(box.min, 0.35);
+        focus.max.lerp(box.max, 0.35);
+        return { box: focus, dir, anchors };
+      }
+    }
+    return { box, dir, anchors };
+  }
+
+  private authoredView(): { pos: THREE.Vector3; target: THREE.Vector3 } {
+    const sc = this.currentScene;
+    const explode = this.settings.explode ? EXPLODE_FACTOR : 1;
+    const { box, dir, anchors } = this.assembly ? this.assemblyFrame(sc, explode) : this.dioramaFrame(sc, explode);
     dir.normalize();
     const target = box.getCenter(new THREE.Vector3());
     const corners: THREE.Vector3[] = [];
@@ -858,12 +1233,6 @@ export class World {
     const keepOut = this.chromeRects()
       .filter((r) => r.w < cw * 0.8)
       .map((r) => ({ x0: ((r.x - 6) / cw) * 2 - 1, x1: ((r.x + r.w + 6) / cw) * 2 - 1, y0: 1 - ((r.y + r.h + 6 + LABEL_H) / ch) * 2, y1: 1 - ((r.y - 6) / ch) * 2 }));
-    const anchors: THREE.Vector3[] = [];
-    for (const v of this.nodes.values()) {
-      if (sc.nodeStates[v.node.id] === 'absent') continue;
-      const y = this.layerOrder(v.node.layer) * LAYER_GAP * explode;
-      anchors.push(new THREE.Vector3(v.node.position[0], y + v.shape.height + 0.15, v.node.position[1]));
-    }
     const fits = (d: number) => {
       cam.position.copy(target).addScaledVector(dir, d);
       cam.lookAt(target);
@@ -1198,7 +1567,7 @@ export class World {
   private updateCouriers() {
     this.pendingTags = [];
     const used = new Set<string>();
-    if (this.settings.style === 'anthropomorphic') {
+    if (this.settings.style === 'anthropomorphic' && !this.assembly) {
       let tags = 0;
       for (const f of this.flows.values()) {
         if (f.cur.presence < 0.5 || !['active', 'bottleneck', 'blocked'].includes(f.state)) continue;
@@ -1369,6 +1738,22 @@ export class World {
         const s = this.settings.reducedMotion ? 1 : 1 + 0.07 * Math.sin(this.sim.time * 3.2);
         v.ring.scale.set(s, s, s);
       }
+      if (v.part) {
+        const pp = this.partPos(v.node.id, this.explodeCur);
+        v.group.position.set(pp.x, pp.y, pp.z + c.lift);
+        const sc = 0.85 + 0.15 * pres;
+        v.group.scale.set(sc, sc, sc);
+        const u = (now - v.part.pressAt) / PRESS_MS;
+        if (u >= 0 && u < 1 && !this.settings.reducedMotion) {
+          const depth = v.node.part!.shape === 'cartridge' ? 0.12 : Math.min(0.06, v.node.part!.size[2] * 0.45);
+          v.group.translateZ(-Math.sin(Math.PI * u) * depth);
+        }
+        for (const o of v.part.build.overlays) {
+          const om = o.material as THREE.MeshBasicMaterial;
+          om.opacity = o === v.part.build.screenFace ? pres : c.fillOpacity * pres;
+        }
+        continue;
+      }
       const base = this.nodeBase(v.node.id);
       const scaleY = 0.6 + 0.4 * pres;
       v.group.position.set(base.x, base.y + (v.shape.height / 2) * scaleY + c.lift, base.z);
@@ -1392,7 +1777,7 @@ export class World {
       f.mat.opacity = f.cur.opacity * f.cur.presence;
       f.block.visible = vis && f.state === 'blocked';
 
-      const flowing = vis && f.cur.presence > 0.5 && (f.state === 'active' || f.state === 'bottleneck') && this.settings.style === 'drafting' && !this.settings.reducedMotion;
+      const flowing = vis && f.cur.presence > 0.5 && (f.state === 'active' || f.state === 'bottleneck') && (this.settings.style === 'drafting' || this.assembly) && !this.settings.reducedMotion;
       if (!flowing) {
         f.particles.count = 0;
         continue;
@@ -1422,6 +1807,11 @@ export class World {
       for (const id of g.members) {
         const v = this.nodes.get(id);
         if (!v || v.cur.presence < 0.5) continue;
+        if (v.part) {
+          const pb = this.partBox(id, this.explodeCur, 0.2);
+          pts.push(pb.min, pb.max);
+          continue;
+        }
         const b = this.nodeBase(id);
         const r = v.shape.radius + 0.35;
         pts.push(new THREE.Vector3(b.x - r, b.y + 0.02, b.z - r), new THREE.Vector3(b.x + r, b.y + v.shape.height + 0.35, b.z + r));
@@ -1441,6 +1831,7 @@ export class World {
     }
 
     this.updateCouriers();
+    this.liveScreen?.update(this.sim.time);
 
     if (this.tween) {
       const u = Math.min(1, (performance.now() - this.tween.start) / CAMERA_MS);
@@ -1452,7 +1843,8 @@ export class World {
     this.controls.update();
 
     const span = Math.max(this.bounds.maxX - this.bounds.minX, this.bounds.maxZ - this.bounds.minZ) + 8;
-    this.sun.position.set(this.controls.target.x + span * 0.4, span * 1.2, this.controls.target.z + span * 0.6);
+    if (this.assembly) this.sun.position.set(this.controls.target.x + span * 0.5, this.controls.target.y + span * 0.9, this.controls.target.z + span * 1.1);
+    else this.sun.position.set(this.controls.target.x + span * 0.4, span * 1.2, this.controls.target.z + span * 0.6);
     this.sun.target.position.copy(this.controls.target);
     const sc = this.sun.shadow.camera;
     sc.left = -span;
