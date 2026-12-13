@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   CAMERA_PRESETS,
+  DESIGN_LANGUAGES,
   CLAIM_STATUSES,
   FLOW_KINDS,
   FLOW_STATES,
@@ -9,6 +10,8 @@ import {
   NODE_TYPES,
   PHASES,
   SEVERITIES,
+  USER_SURFACE_KINDS,
+  USER_SURFACE_MAX_LINES,
   VISUAL_STYLES,
 } from './types.js';
 
@@ -25,6 +28,7 @@ export const frontmatterSchema = z.strictObject({
   subtitle: z.string().optional().default(''),
   overall_status: enumOf(CLAIM_STATUSES),
   visual_style: enumOf(VISUAL_STYLES).optional().default('drafting'),
+  design_language: enumOf(DESIGN_LANGUAGES).optional().default('paper-drafting'),
   audio_base_path: z.string().optional(),
 });
 
@@ -114,6 +118,16 @@ export const sceneSchema = z.strictObject({
     .optional()
     .default([]),
   metrics: metricsSchema.optional().default([]),
+  user_surface: z
+    .strictObject({
+      kind: enumOf(USER_SURFACE_KINDS),
+      title: text,
+      lines: z
+        .array(z.string({ error: 'must be a string' }), { error: 'must be a list of strings' })
+        .min(1, { error: 'must list at least one line' })
+        .max(USER_SURFACE_MAX_LINES, { error: `must list ${USER_SURFACE_MAX_LINES} lines or fewer` }),
+    })
+    .optional(),
 });
 
 export const afterSchema = z.strictObject({

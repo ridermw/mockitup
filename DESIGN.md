@@ -45,6 +45,77 @@ Light is the default theme. Dark is a toggle (`T` key or the header control).
 
 Every text token passes 4.5:1 on both surfaces in both themes. `--border` is below 3:1. Do not use it to carry meaning or as the only edge of a control.
 
+### Visual worlds
+
+The viewer has three visual worlds. The plan frontmatter key `design_language` sets the starting world. The `W` key and the World selector cycle the worlds: `paper-drafting`, then `cyanotype-blueprint`, then `studio-slate`. Each world has a Light and a Dark palette. Status meaning stays the same in every world.
+
+Each world fills five roles:
+
+| Role | Token | Meaning |
+|---|---|---|
+| `canvas` | `--canvas` | Page and 3D background |
+| `ink` | `--ink` | Primary text and ink contours |
+| `accent-ok` | `--observed` | Verified and observed claims |
+| `accent-plan` | `--planned` | Planned claims and focus rings |
+| `accent-risk` | `--risk` | Bottleneck, blocked, and `[UNMEASURED]` |
+
+#### `paper-drafting` (default)
+
+Warm drafting paper. Charcoal ink in Light, chalk ink in Dark. Emerald, cobalt, and rust accents. The palette is the core token set above: canvas `#F6F4EF` (Light) and `#11151B` (Dark).
+
+#### `cyanotype-blueprint`
+
+A blueprint print. The Light canvas is deep cyanotype blue with darker panels and drafted grid lines. Ink is near white. Accents are ice-cyan, amber, and mint.
+
+| Token | Light | Dark |
+|---|---|---|
+| `--canvas` | `#092E7E` | `#031233` |
+| `--panel` | `#06256C` | `#061A45` |
+| `--border` | `#3A64B8` | `#24458A` |
+| grid lines | `#4F7DD0` | `#2B53A3` |
+| `--ink` | `#F4F9FF` | `#F4F9FF` |
+| `--ink-2` | `#C5D8F7` | `#B6CBEF` |
+| `--observed` (mint) | `#86F0C8` | `#72E4BA` |
+| `--planned` (ice-cyan) | `#A6E8FF` | `#8FDBFF` |
+| `--risk` (amber) | `#FFC46B` | `#FFB84F` |
+
+#### `studio-slate`
+
+A neutral product-studio look. Slate surfaces, sharper contact shadows than the other worlds. Accents are verdigris, indigo, and vermilion.
+
+| Token | Light | Dark |
+|---|---|---|
+| `--canvas` | `#EEF0F2` | `#14171D` |
+| `--panel` | `#FFFFFF` | `#1C2028` |
+| `--border` | `#CDD2D8` | `#323845` |
+| `--ink` | `#15181D` | `#EDEFF2` |
+| `--ink-2` | `#4A525E` | `#A8B0BC` |
+| `--observed` (verdigris) | `#1E6B63` | `#5CC7B5` |
+| `--planned` (indigo) | `#3B3FA8` | `#A2A6FF` |
+| `--risk` (vermilion) | `#B5361E` | `#FF7F61` |
+
+#### World contrast (WCAG 2.x ratio, on canvas / on panel)
+
+| Foreground | Cyanotype Light | Cyanotype Dark | Slate Light | Slate Dark |
+|---|---|---|---|---|
+| `--ink` | 11.65 / 13.33 | 17.43 / 15.98 | 15.57 / 17.79 | 15.58 / 14.17 |
+| `--ink-2` | 8.53 / 9.77 | 11.23 / 10.29 | 6.91 / 7.90 | 8.21 / 7.46 |
+| `--observed` | 8.99 / 10.28 | 11.88 / 10.89 | 5.51 / 6.29 | 8.80 / 8.00 |
+| `--planned` | 9.16 / 10.48 | 12.08 / 11.07 | 7.46 / 8.53 | 8.06 / 7.33 |
+| `--risk` | 7.84 / 8.97 | 10.74 / 9.84 | 5.24 / 5.98 | 7.23 / 6.58 |
+
+Every world must pass WCAG AA text contrast in Light and in Dark. `scripts/verify-browser.mjs` checks the text contrast of the rendered page. A new or changed palette must pass that check before it ships.
+
+#### Custom worlds with `impeccable`
+
+A project can define its own look with the `impeccable` design skill:
+
+1. Run `impeccable` on the project to produce a project `DESIGN.md`.
+2. Pick the closest preset in `design_language`.
+3. Map the project `DESIGN.md` color tokens to the five roles: `canvas`, `ink`, `accent-ok`, `accent-plan`, and `accent-risk`.
+
+The viewer renders only the three presets today. Custom palettes beyond the presets are future work. A custom palette must keep the role meanings and pass the same contrast check.
+
 ### Color rules
 
 - Do not use color alone to show status. Pair each color with a text badge, an icon, or a line style.
@@ -131,6 +202,18 @@ A wireframe perimeter frame around the member nodes. The frame is computed from 
 
 HTML overlays anchored to a node, flow, or group, with a hairline leader line. The viewer clamps callouts inside the viewport. A scene has at most 4 callouts. A callout never targets an absent node or a hidden flow.
 
+### Label collision priority
+
+Labels must not overlap. When two labels collide, the label with lower priority hides. Priority from high to low:
+
+1. Callouts
+2. Labels of `active`, `bottleneck`, and `added` nodes
+3. Group labels
+4. Labels of `normal` nodes
+5. Labels of `muted` nodes
+
+A hidden label returns when the collision ends, for example after a camera move.
+
 ## 7. Visual styles
 
 Toggle with `V` or the header control. The plan frontmatter sets the default (`visual_style`).
@@ -179,12 +262,12 @@ A planned item must never render with the solid observed material.
 
 ```text
 +----------------------------------------------------------------------------------+
-| Title | BEFORE/SEQUENCE/AFTER | Scene 2 / 6 | PLANNED | Drafting/Couriers |       |
-|       |                       |             |         | Explode | X-Ray | Theme |
+| Title | BEFORE/SEQUENCE/AFTER | Scene 2 / 6 | PLANNED                            |
+| [Drafting|Couriers] | World v | [Explode X-Ray Reset] | Mode | Theme | Script    |
 +--------------------------------------------------------------+-------------------+
-|                                                              | Script | Constr.  |
-|                     3D stage                                 | Script text       |
-|          (callouts, Reset button, unmeasured warning)        | Baseline strip    |
+| +------------------+                                         | Script | Constr.  |
+| | User View card   |       3D stage                          | Script text       |
+| +------------------+  (callouts, unmeasured warning)         | Baseline chip [+] |
 |                                                              | Scene metrics     |
 |                                                              | State deltas      |
 +--------------------------------------------------------------+-------------------+
@@ -192,8 +275,14 @@ A planned item must never render with the solid observed material.
 +----------------------------------------------------------------------------------+
 ```
 
-- **Top bar:** title, phase indicator, scene counter, claim status badge, visual style toggle, Explode, X-Ray, theme toggle.
+- **Top bar:** title, phase indicator, scene counter, and claim status badge, then grouped controls in this order:
+  1. **Style:** a segmented control for Drafting and Couriers.
+  2. **World:** a selector for Paper, Cyanotype, and Slate.
+  3. **Cutaway group:** Explode, X-Ray, and Reset.
+  4. **Mode**, **Theme**, and **Script** toggles.
+- **User View card:** a docked card on the stage that shows the scene `user_surface`: the card title, a kind badge (`TERMINAL`, `OUTPUT`, or `UI`), and the lines in mono. It stays visible when the layers explode. `U` shows or hides it. Scenes without a `user_surface` hide the card.
 - **Stage:** the 3D viewport, callouts, a camera reset button, and a warning mark when the scene has `[UNMEASURED]` metrics.
+- **Baseline strip:** collapsible. It is collapsed by default to a summary chip, for example `Baseline: 2 observed, 2 unmeasured`, with an Expand button. Expanded, it lists each `## Before` metric with its status badge.
 - **Right panel:** tabs **Script** (narrative, Baseline strip from `## Before` metrics, scene metrics, state deltas) and **Constraints** (non-goals, risks, assumptions, unknowns). Collapsible.
 - **Control bar:** Prev, Play/Pause, Next, speed, timeline scrubber with phase segments, Presenter/Playback toggle, audio mute and volume (only when a scene has audio).
 - **Playback mode:** the right panel collapses. Captions show at the bottom. The scene advances when its audio ends, or after `duration_sec` when there is no audio.
@@ -212,6 +301,8 @@ A planned item must never render with the solid observed material.
 | `R` | Reset camera |
 | `S` | Toggle script panel |
 | `T` | Toggle Light and Dark theme |
+| `U` | Show or hide the User View card |
+| `W` | Cycle the visual world: paper-drafting, cyanotype-blueprint, studio-slate |
 | `Escape` | Close drawers or exit fullscreen |
 
 `Tab`, `Shift+Tab`, `Enter`, and `Space` operate all controls.
@@ -229,7 +320,7 @@ A planned item must never render with the solid observed material.
 
 ## 15. Accessibility
 
-- WCAG AA contrast in both themes: 4.5:1 for normal text, 3:1 for large text and UI components.
+- WCAG AA contrast in both themes and in every visual world: 4.5:1 for normal text, 3:1 for large text and UI components. `scripts/verify-browser.mjs` checks text contrast.
 - Every control works by keyboard and has a visible focus ring in `--planned`, at least 2px.
 - Tap targets are at least 44 by 44 px.
 - No horizontal overflow from 320px wide to desktop projectors (1280x720 and up).

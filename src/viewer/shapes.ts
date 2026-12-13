@@ -185,16 +185,18 @@ export function stripeTexture(): THREE.CanvasTexture {
   return t;
 }
 
-export function contactShadowTexture(color: string): THREE.CanvasTexture {
+export function contactShadowTexture(color: string, alpha = 0.38, sharpness = 0): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  const g = ctx.createRadialGradient(128, 128, 20, 128, 128, 128);
+  const inner = 20 + sharpness * 60;
+  const outer = 128 - sharpness * 28;
+  const g = ctx.createRadialGradient(128, 128, inner, 128, 128, outer);
   const rgb = new THREE.Color(color);
   const css = (a: number) => `rgba(${Math.round(rgb.r * 255)},${Math.round(rgb.g * 255)},${Math.round(rgb.b * 255)},${a})`;
-  g.addColorStop(0, css(0.38));
-  g.addColorStop(0.6, css(0.16));
+  g.addColorStop(0, css(alpha));
+  g.addColorStop(0.6, css(alpha * (0.42 + sharpness * 0.3)));
   g.addColorStop(1, css(0));
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 256, 256);

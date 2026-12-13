@@ -171,6 +171,11 @@ const textHasEmDash = (page) => page.evaluate((d) => document.body.innerText.inc
   check('panel: Constraints tab opens', (await page.getAttribute('#tab-constraints', 'aria-selected')) === 'true');
   await page.click('#tab-script');
   check('panel: baseline strip stays visible', await page.isVisible('#baseline'));
+  check('baseline: chip is collapsed by default', !(await page.isVisible('#bl-list')) && /Baseline: \d+ observed/.test(await page.textContent('#baseline')));
+  await page.click('#btn-baseline');
+  check('baseline: Expand shows the baseline metrics', await page.isVisible('#bl-list'));
+  await page.click('#btn-baseline');
+  check('baseline: Collapse hides them again', !(await page.isVisible('#bl-list')));
   await page.click('#btn-panel');
   check('panel: S button closes the panel', (await state(page)).panelOpen === false);
   await page.keyboard.press('s');
@@ -212,7 +217,7 @@ const textHasEmDash = (page) => page.evaluate((d) => document.body.innerText.inc
 {
   const { page, context, errors } = await open('disk-cleanup-cli', 'scene=4');
   await page.click('#btn-theme');
-  await page.click('#btn-style');
+  await page.click('#btn-style-couriers');
   await page.waitForTimeout(1500);
   const st = await state(page);
   check('dark: theme toggle switches to dark', st.theme === 'dark' && (await page.getAttribute('#btn-theme', 'aria-pressed')) === 'true');
@@ -315,6 +320,11 @@ const textHasEmDash = (page) => page.evaluate((d) => document.body.innerText.inc
   check('mobile: tap targets are at least 44px', small.length === 0, JSON.stringify(small.slice(0, 4)));
   await page.tap('#btn-next');
   check('mobile: tap Next advances', (await state(page)).scene === 2);
+  await page.tap('#btn-world');
+  check('mobile: World button cycles the world', (await state(page)).world === 'cyanotype-blueprint');
+  await page.tap('#btn-world');
+  await page.tap('#btn-world');
+  check('mobile: World cycle returns to paper', (await state(page)).world === 'paper-drafting');
   await page.waitForTimeout(1200);
   await shot(page, '04-mobile-390x844.png');
   await page.tap('#btn-panel');
@@ -388,6 +398,136 @@ for (const h of HAMMER) {
     }
     await context.close();
   }
+}
+
+// ---------- 6. Visual worlds, User View, label collisions, camera framing ----------
+const rectHit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+async function overlayProblems(page) {
+  const { boxes, anchors } = await page.evaluate(() => ({
+    boxes: window.__mockitup.overlayBoxes(),
+    anchors: window.__mockitup.snapshot().activeAnchors,
+  }));
+  const problems = [];
+  const { callouts, labels, chrome } = boxes;
+  for (let i = 0; i < callouts.length; i++) {
+    for (const l of labels) if (rectHit(callouts[i], l)) problems.push(`callout "${callouts[i].text}" x label "${l.text}"`);
+    for (const c of chrome) if (rectHit(callouts[i], c)) problems.push(`callout "${callouts[i].text}" x chrome`);
+    for (let j = i + 1; j < callouts.length; j++) if (rectHit(callouts[i], callouts[j])) problems.push(`callout x callout`);
+  }
+  for (let i = 0; i < labels.length; i++) {
+    for (let j = i + 1; j < labels.length; j++) if (rectHit(labels[i], labels[j])) problems.push(`label "${labels[i].text}" x "${labels[j].text}"`);
+  }
+  const chip = await page.evaluate(() => {
+    const st = document.getElementById('stage').getBoundingClientRect();
+    const r = document.getElementById('scene-chip').getBoundingClientRect();
+    return { x: r.left - st.left, y: r.top - st.top, w: r.width, h: r.height };
+  });
+  for (const a of anchors) {
+    if (a.x >= chip.x && a.x <= chip.x + chip.w && a.y >= chip.y && a.y <= chip.y + chip.h) problems.push(`active node ${a.id} under the scene card`);
+  }
+  return problems;
+}
+
+// 6a. Every world in both themes: contrast, zero console errors, W key.
+{
+  const WORLDS = ['paper-drafting', 'cyanotype-blueprint', 'studio-slate'];
+  const { page, context, errors } = await open('hammer-drafting', 'scene=4');
+  check('world: default world is paper-drafting', (await state(page)).world === 'paper-drafting');
+  await page.keyboard.press('w');
+  check('keys: W cycles to cyanotype-blueprint', (await state(page)).world === 'cyanotype-blueprint');
+  await page.click('button[data-world="paper-drafting"]');
+  check('world: segmented button selects paper-drafting', (await state(page)).world === 'paper-drafting');
+  for (const w of WORLDS) {
+    for (const t of ['light', 'dark']) {
+      await page.evaluate(([w, t]) => {
+        window.__mockitup.setWorld(w);
+        window.__mockitup.setTheme(t);
+      }, [w, t]);
+      await page.waitForTimeout(500);
+      const attr = await page.evaluate(() => document.documentElement.dataset.world);
+      const c = await contrast(page);
+      check(`world ${w} ${t}: WCAG AA text contrast`, c.bad.length === 0 && attr === w, `${c.checked} checked; ${c.bad.slice(0, 3).join('; ')}`);
+      check(`world ${w} ${t}: zero horizontal overflow`, (await overflow(page)) <= 0);
+    }
+  }
+  check('worlds: zero console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
+// 6b. User View stays visible during Explode and follows the scene.
+{
+  const { page, context, errors } = await open('disk-cleanup-cli', 'scene=2');
+  check('user view: card is visible by default', await page.isVisible('#user-view'));
+  const t1 = (await page.textContent('#user-view')).trim();
+  await page.keyboard.press('e');
+  await page.waitForTimeout(1200);
+  check('user view: card stays visible while exploded', (await snap(page)).explode > 0.5 && (await page.isVisible('#user-view')));
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(600);
+  const t2 = (await page.textContent('#user-view')).trim();
+  check('user view: card text changes with the scene', t1.length > 0 && t2.length > 0 && t1 !== t2);
+  const uv = await page.evaluate(() => {
+    const a = document.getElementById('user-view').getBoundingClientRect();
+    const b = document.getElementById('scene-chip').getBoundingClientRect();
+    return a.bottom <= b.top || a.top >= b.bottom || a.right <= b.left || a.left >= b.right;
+  });
+  check('user view: card never touches the scene card', uv);
+  await page.keyboard.press('u');
+  check('keys: U hides the User View', !(await page.isVisible('#user-view')) && (await state(page)).userView === false);
+  await page.keyboard.press('u');
+  check('keys: U shows the User View again', await page.isVisible('#user-view'));
+  check('user view: zero console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
+// 6c. Every scene of every example, assembled and exploded: no label collisions, no active node under the scene card.
+for (const ex of EXAMPLES) {
+  for (const extra of ['', '&explode=1', '&explode=1&style=anthropomorphic']) {
+    const { page, context, errors } = await open(ex, `scene=1${extra}`);
+    const n = await page.evaluate(() => window.__mockitup.storyboard.scenes.length);
+    const all = [];
+    for (let i = 0; i < n; i++) {
+      await page.evaluate((k) => window.__mockitup.goTo(k), i);
+      await page.waitForTimeout(1400);
+      for (const p of await overlayProblems(page)) all.push(`s${i + 1}: ${p}`);
+    }
+    check(`overlay ${ex}${extra || ' assembled'}: zero label collisions and clear scene card`, all.length === 0, all.slice(0, 4).join('; '));
+    check(`overlay ${ex}${extra || ' assembled'}: zero console errors`, errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+}
+
+// 6d. v2 screenshots.
+const V2 = [
+  { ex: 'disk-cleanup-cli', hash: 'scene=3&explode=1', name: 'v2-disk-cleanup-paper-user-surface.png' },
+  { ex: 'hammer-drafting', hash: 'scene=4&world=cyanotype-blueprint', name: 'v2-hammer-drafting-cyanotype.png' },
+  { ex: 'hammer-couriers', hash: 'scene=3&style=anthropomorphic&explode=1', name: 'v2-hammer-couriers-paper-exploded.png' },
+  { ex: 'hammer-specimen', hash: 'scene=5&theme=dark&world=studio-slate&style=anthropomorphic&xray=1&explode=1', name: 'v2-hammer-specimen-studio-dark.png' },
+];
+for (const v of V2) {
+  const { page, context, errors } = await open(v.ex, v.hash);
+  await page.waitForTimeout(800);
+  const st = await state(page);
+  const want = new URLSearchParams(v.hash);
+  check(
+    `${v.name}: hash state applied`,
+    st.world === (want.get('world') || 'paper-drafting') && st.theme === (want.get('theme') || 'light') && st.style === (want.get('style') || 'drafting') && (await page.isVisible('#user-view')),
+  );
+  const c = await contrast(page);
+  check(`${v.name}: WCAG AA text contrast`, c.bad.length === 0, `${c.checked} checked; ${c.bad.slice(0, 3).join('; ')}`);
+  const probs = await overlayProblems(page);
+  check(`${v.name}: zero label collisions`, probs.length === 0, probs.slice(0, 3).join('; '));
+  check(`${v.name}: zero console errors`, errors.length === 0, errors.slice(0, 3).join(' | '));
+  await shot(page, v.name);
+  await context.close();
+}
+{
+  const { page, context, errors } = await open('disk-cleanup-cli', 'scene=2', MOBILE, { isMobile: true, hasTouch: true });
+  await page.waitForTimeout(600);
+  check('v2 mobile: zero horizontal overflow', (await overflow(page)) <= 0);
+  check('v2 mobile: zero console errors', errors.length === 0);
+  await shot(page, 'v2-mobile-390x844.png');
+  await context.close();
 }
 
 await browser.close();

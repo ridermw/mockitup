@@ -73,12 +73,45 @@ mockitup dev examples/disk-cleanup-cli/plan.md
 | `R` | Reset camera |
 | `S` | Toggle script panel |
 | `T` | Toggle Light and Dark theme |
+| `U` | Show or hide the User View card |
+| `W` | Cycle the visual world: paper-drafting, cyanotype-blueprint, studio-slate |
 | `Escape` | Close drawers |
 
 - **Presenter mode** shows the script panel, the baseline metrics, and the constraints.
 - **Playback mode** shows captions and advances when the scene audio ends, or after `duration_sec`. It has a timeline scrubber and mute and volume controls.
 - The speed selector sets `0.5x`, `1x`, or `2x`. Pause freezes the simulation.
+- The **User View** card shows what the end user sees in the current scene: the exact command, terminal output, file content, or UI text. It stays visible when you explode the layers.
+- The **Baseline** strip starts collapsed as a summary chip. Expand it to see each `## Before` metric.
 - Planned items render dashed and translucent. Observed and verified items render solid. Bottlenecks and unmeasured items use an amber-rust accent.
+
+## Plan additions: user surfaces and visual worlds
+
+Two optional keys extend the plan format. Plans without them render as before.
+
+**`design_language`** (frontmatter) picks the starting visual world:
+
+| Value | Look |
+|---|---|
+| `paper-drafting` (default) | Warm paper, charcoal ink, emerald, cobalt, and rust accents |
+| `cyanotype-blueprint` | Blueprint blue with drafted grid lines, white ink, mint, ice-cyan, and amber accents |
+| `studio-slate` | Neutral slate, sharp contact shadows, verdigris, indigo, and vermilion accents |
+
+**`user_surface`** (scene block) shows the end-user experience for that scene in the User View card:
+
+```yaml
+user_surface:
+  kind: terminal                 # terminal | output | ui
+  title: "Terminal: cleanup apply (planned)"
+  lines:                         # 1 to 12 strings
+    - "$ cleanup apply"
+    - "[confirmation prompt: text not final]"
+```
+
+Use only commands, flags, paths, and output formats from a cited source. Write `[UNMEASURED]` for runtime values that nobody measured. All four example plans have a `user_surface` in each scene.
+
+### Custom worlds with `impeccable`
+
+To match a project's design system, run the `impeccable` design skill to produce a project `DESIGN.md`. Pick the closest `design_language` preset. Map the `DESIGN.md` color tokens to the preset roles: `canvas`, `ink`, `accent-ok` (verified and observed), `accent-plan` (planned), and `accent-risk` (bottleneck and unmeasured). The viewer renders only the three presets today. Custom palettes are future work.
 
 ## Agent skills
 
@@ -147,5 +180,5 @@ During development you can run the CLI from source: `npx tsx src/cli/index.ts va
 
 ## Design documents
 
-- [DESIGN.md](DESIGN.md): colors, typography, 3D vocabulary, controls, and accessibility rules.
+- [DESIGN.md](DESIGN.md): colors and visual worlds, typography, 3D vocabulary, controls, and accessibility rules.
 - [Design specification](docs/superpowers/specs/2026-12-13-mockitup-design.md): plan contract, validation rules, architecture, and decisions.

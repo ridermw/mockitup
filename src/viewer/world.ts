@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Callout, ClaimStatus, FlowState, NodeState, Scene, Storyboard, SystemNode, Flow, VisualStyle } from '../core/types';
-import { PALETTES, type Palette, type ThemeName } from './theme';
+import { PALETTES, TUNING, type Palette, type ThemeName, type WorldName, type WorldTuning } from './theme';
 import { SimulationController } from './sim';
 import { contactShadowTexture, courierFigure, FIGURE_HEIGHT, HAND_POS, nodeShape, stripeTexture, type CourierFigure, type ShapeSpec } from './shapes';
 import { escapeHtml } from './md';
@@ -13,8 +13,33 @@ const PLATE_MARGIN = 1.6;
 const FLOW_RADIUS = 0.04;
 const CAMERA_MS = 600;
 
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const GAP = 3;
+function overlaps(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.w + GAP && a.x + a.w + GAP > b.x && a.y < b.y + b.h + GAP && a.y + a.h + GAP > b.y;
+}
+function hits(r: Rect, list: Rect[]): boolean {
+  return list.some((q) => overlaps(r, q));
+}
+function overlapArea(r: Rect, list: Rect[]): number {
+  let total = 0;
+  for (const q of list) {
+    const ox = Math.min(r.x + r.w, q.x + q.w) + GAP - Math.max(r.x, q.x);
+    const oy = Math.min(r.y + r.h, q.y + q.h) + GAP - Math.max(r.y, q.y);
+    if (ox > 0 && oy > 0) total += ox * oy;
+  }
+  return total;
+}
+
 export interface WorldSettings {
   theme: ThemeName;
+  world: WorldName;
   style: VisualStyle;
   explode: boolean;
   xray: boolean;
@@ -99,6 +124,8 @@ export interface WorldSnapshot {
   particles: { flow: string; x: number; y: number; z: number }[];
   explode: number;
   visibleNodes: string[];
+  /** Stage-pixel anchors of active, bottleneck, and added nodes. */
+  activeAnchors: Array<{ id: string; x: number; y: number }>;
   camera: [number, number, number];
 }
 
@@ -125,6 +152,9 @@ export class World {
   private slabMats: { top: THREE.MeshStandardMaterial; side: THREE.MeshStandardMaterial; edge: THREE.LineBasicMaterial } | null = null;
   private slab = new THREE.Group();
   private shadowPlane: THREE.Mesh | null = null;
+  private tuning: WorldTuning;
+  private gridLines: THREE.LineSegments | null = null;
+  private gridMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.55 });
   private explodeCur = 1;
   private layoutDirty = true;
   private bounds = { minX: -2, maxX: 2, minZ: -2, maxZ: 2 };
@@ -150,7 +180,8 @@ export class World {
     settings: WorldSettings,
   ) {
     this.settings = { ...settings };
-    this.palette = PALETTES[settings.theme];
+    this.palette = PALETTES[settings.world][settings.theme];
+    this.tuning = TUNING[settings.world][settings.theme];
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
@@ -230,6 +261,10 @@ export class World {
     const capEdges = new THREE.LineSegments(new THREE.EdgesGeometry(capGeom), edge);
     capEdges.position.copy(cap.position);
     this.slab.add(base, baseEdges, cap, capEdges);
+    this.gridLines = new THREE.LineSegments(this.draftGrid(W + 0.8, D + 0.8, 0.5), this.gridMat);
+    this.gridLines.position.set(cx, -0.215, cz);
+    this.gridLines.visible = false;
+    this.slab.add(this.gridLines);
 
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry((W + 1.4) * 1.5, (D + 1.4) * 1.6),
@@ -351,6 +386,18 @@ export class World {
     }
   }
 
+  /** Drafted grid on the slab top. Lines are spaced `step` world units apart. */
+  private draftGrid(W: number, D: number, step: number): THREE.BufferGeometry {
+    const pts: number[] = [];
+    const hx = W / 2;
+    const hz = D / 2;
+    for (let x = -hx + step; x < hx - 1e-6; x += step) pts.push(x, 0, -hz, x, 0, hz);
+    for (let z = -hz + step; z < hz - 1e-6; z += step) pts.push(-hx, 0, z, hx, 0, z);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    return g;
+  }
+
   private cornerTicks(W: number, D: number): THREE.BufferGeometry {
     const pts: number[] = [];
     const t = 0.45;
@@ -395,8 +442,18 @@ export class World {
   }
 
   setTheme(theme: ThemeName) {
+    this.setLook(this.settings.world, theme);
+  }
+
+  setWorld(world: WorldName) {
+    this.setLook(world, this.settings.theme);
+  }
+
+  private setLook(world: WorldName, theme: ThemeName) {
     this.settings.theme = theme;
-    this.palette = PALETTES[theme];
+    this.settings.world = world;
+    this.palette = PALETTES[world][theme];
+    this.tuning = TUNING[world][theme];
     this.applyTheme();
     this.applyTargets();
     this.snapVisuals();
@@ -465,6 +522,12 @@ export class World {
       particles,
       explode: this.explodeCur,
       visibleNodes: [...this.nodes.values()].filter((n) => n.group.visible).map((n) => n.node.id),
+      activeAnchors: [...this.nodes.values()]
+        .filter((n) => n.state === 'active' || n.state === 'bottleneck' || n.state === 'added')
+        .map((n) => {
+          const s = this.toScreen(this.nodeTop(n.node.id));
+          return { id: n.node.id, x: s.x, y: s.y };
+        }),
       camera: this.camera.position.toArray() as [number, number, number],
     };
   }
@@ -504,13 +567,19 @@ export class World {
     if (this.shadowPlane) {
       const m = this.shadowPlane.material as THREE.MeshBasicMaterial;
       m.map?.dispose();
-      m.map = contactShadowTexture(p.shadow);
+      m.map = contactShadowTexture(p.shadow, this.tuning.shadowAlpha, this.tuning.shadowSharpness);
       m.needsUpdate = true;
     }
-    this.ambient.color.set(this.settings.theme === 'dark' ? 0xc8d2e0 : 0xffffff);
-    this.ambient.groundColor.set(this.settings.theme === 'dark' ? 0x20242c : 0x8a8270);
-    this.ambient.intensity = this.settings.theme === 'dark' ? 1.25 : 1.55;
-    this.sun.intensity = this.settings.theme === 'dark' ? 1.5 : 1.9;
+    const dim = this.settings.theme === 'dark' || this.settings.world === 'cyanotype-blueprint';
+    this.ambient.color.set(dim ? 0xc8d2e0 : 0xffffff);
+    this.ambient.groundColor.set(new THREE.Color(p.slabSide));
+    this.ambient.intensity = dim ? 1.35 : 1.55;
+    this.sun.intensity = dim ? 1.4 : this.tuning.shadowSharpness > 0.5 ? 2.1 : 1.9;
+    this.sun.shadow.radius = this.tuning.shadowSharpness > 0.5 ? 1 : 3;
+    if (this.gridLines) {
+      this.gridLines.visible = !!p.grid;
+      if (p.grid) this.gridMat.color.set(p.grid);
+    }
     for (const pl of this.plates) {
       pl.mat.color.set(p.plate);
       pl.edgeMat.color.set(p.ink2);
@@ -603,7 +672,7 @@ export class World {
     }
 
     for (const pl of this.plates) {
-      pl.mat.opacity = xray ? 0.12 : this.settings.theme === 'dark' ? 0.6 : 0.55;
+      pl.mat.opacity = xray ? 0.12 : this.tuning.plateOpacity;
       pl.edgeMat.opacity = 0.75;
     }
   }
@@ -751,13 +820,32 @@ export class World {
     for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z));
     // Binary search the smallest distance at which every corner fits inside the frame with a margin.
     const cam = this.camera.clone();
+    // Node label anchors of every present node. They must stay clear of the stage chrome
+    // (scene card at the top left, User View card and legend at the bottom left).
+    const cw = Math.max(1, this.container.clientWidth);
+    const ch = Math.max(1, this.container.clientHeight);
+    const LABEL_H = 26;
+    const keepOut = this.chromeRects()
+      .filter((r) => r.w < cw * 0.8)
+      .map((r) => ({ x0: ((r.x - 6) / cw) * 2 - 1, x1: ((r.x + r.w + 6) / cw) * 2 - 1, y0: 1 - ((r.y + r.h + 6 + LABEL_H) / ch) * 2, y1: 1 - ((r.y - 6) / ch) * 2 }));
+    const anchors: THREE.Vector3[] = [];
+    for (const v of this.nodes.values()) {
+      if (sc.nodeStates[v.node.id] === 'absent') continue;
+      const y = this.layerOrder(v.node.layer) * LAYER_GAP * explode;
+      anchors.push(new THREE.Vector3(v.node.position[0], y + v.shape.height + 0.15, v.node.position[1]));
+    }
     const fits = (d: number) => {
       cam.position.copy(target).addScaledVector(dir, d);
       cam.lookAt(target);
       cam.updateMatrixWorld(true);
-      return corners.every((c) => {
+      const inFrame = corners.every((c) => {
         const p = c.clone().project(cam);
         return p.z < 1 && Math.abs(p.x) < 0.9 && p.y < 0.72 && p.y > -0.86;
+      });
+      if (!inFrame) return false;
+      return anchors.every((a) => {
+        const p = a.clone().project(cam);
+        return !keepOut.some((k) => p.x > k.x0 && p.x < k.x1 && p.y > k.y0 && p.y < k.y1);
       });
     };
     let lo = 1;
@@ -786,6 +874,11 @@ export class World {
       toTarget: v.target,
       start: performance.now(),
     };
+  }
+
+  /** Re-frame the authored view after stage chrome changes size, unless the user moved the camera. */
+  refreshFraming() {
+    if (!this.userMoved) this.goToAuthoredView(false);
   }
 
   private resize() {
@@ -841,102 +934,88 @@ export class World {
     return { x: (p.x * 0.5 + 0.5) * w, y: (-p.y * 0.5 + 0.5) * h, ok: p.z < 1 && p.z > -1 };
   }
 
-  private placeLabel(el: HTMLElement, v: THREE.Vector3, show: boolean, dy = 0) {
-    if (!show) {
-      el.style.visibility = 'hidden';
-      return;
-    }
-    const s = this.toScreen(v);
-    if (!s.ok) {
-      el.style.visibility = 'hidden';
-      return;
-    }
-    el.style.visibility = 'visible';
-    el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y + dy)}px) translate(-50%, -100%)`;
+  /** Rects of stage chrome (scene card, User View card, legend, captions) in stage pixels. */
+  private chromeRects(): Rect[] {
+    const out: Rect[] = [];
+    const sr = this.container.getBoundingClientRect();
+    this.container.querySelectorAll<HTMLElement>('[data-obstacle]').forEach((el) => {
+      if (el.hidden || el.offsetParent === null || getComputedStyle(el).visibility === 'hidden') return;
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return;
+      out.push({ x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height });
+    });
+    return out;
   }
 
-  // Node labels: place high-priority labels first and hide lower-priority labels that overlap them.
-  private placeNodeLabels() {
-    const sc = this.currentScene;
-    const important = new Set(sc.camera.focusNodes);
-    for (const c of sc.callouts) if (c.targetKind === 'node') important.add(c.target);
-    const rank = (v: NodeView) => {
-      if (important.has(v.node.id)) return 0;
-      if (v.state === 'active' || v.state === 'bottleneck' || v.state === 'added' || v.state === 'removed') return 1;
-      if (v.state === 'normal') return 2;
-      return 3;
-    };
-    const views = [...this.nodes.values()].sort((a, b) => rank(a) - rank(b));
-    const taken: { x: number; y: number; w: number; h: number }[] = [];
-    for (const v of views) {
-      const s = this.toScreen(this.nodeTop(v.node.id));
-      if (v.cur.presence <= 0.5 || !s.ok) {
-        v.label.style.visibility = 'hidden';
-        continue;
-      }
-      const w = v.label.offsetWidth || 80;
-      const h = v.label.offsetHeight || 20;
-      const r = { x: s.x - w / 2, y: s.y - 6 - h, w, h };
-      const hit = taken.some((t) => r.x < t.x + t.w + 2 && r.x + r.w + 2 > t.x && r.y < t.y + t.h + 1 && r.y + r.h + 1 > t.y);
-      if (hit && rank(v) > 0) {
-        v.label.style.visibility = 'hidden';
-        continue;
-      }
-      taken.push(r);
-      v.label.style.visibility = 'visible';
-      v.label.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - 6)}px) translate(-50%, -100%)`;
-    }
-    // Envelope tags have the lowest priority. A tag that overlaps any visible label stays hidden.
-    for (const t of this.pendingTags) {
-      const s = this.toScreen(t.pos);
-      const w = t.el.offsetWidth || 80;
-      const h = t.el.offsetHeight || 18;
-      const r = { x: s.x - w / 2, y: s.y - 2 - h, w, h };
-      if (!s.ok || taken.some((q) => r.x < q.x + q.w + 2 && r.x + r.w + 2 > q.x && r.y < q.y + q.h + 1 && r.y + r.h + 1 > q.y)) {
-        t.el.style.visibility = 'hidden';
-        continue;
-      }
-      taken.push(r);
-      t.el.style.visibility = 'visible';
-      t.el.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - 2)}px) translate(-50%, -100%)`;
-    }
+  private nodeLabelRect(v: NodeView): Rect | null {
+    const s = this.toScreen(this.nodeTop(v.node.id));
+    if (v.cur.presence <= 0.5 || !s.ok) return null;
+    const w = v.label.offsetWidth || 80;
+    const h = v.label.offsetHeight || 20;
+    return { x: s.x - w / 2, y: s.y - 6 - h, w, h };
   }
 
+  /**
+   * Deterministic 2D collision resolution for every projected label.
+   * Priority: callouts, then active/bottleneck/added node labels, then group labels,
+   * then layer labels, then normal node labels, then muted/removed node labels, then envelope tags.
+   * A label that collides with a higher-priority box stays hidden. Callouts move instead of hiding.
+   */
   private updateOverlay() {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
-    this.placeNodeLabels();
-    for (const pl of this.plates) {
-      const p = new THREE.Vector3(
-        this.bounds.minX - PLATE_MARGIN + 0.2,
-        pl.mesh.position.y + PLATE_T / 2,
-        this.bounds.maxZ + PLATE_MARGIN,
-      );
-      const s = this.toScreen(p);
-      pl.label.style.visibility = s.ok ? 'visible' : 'hidden';
-      pl.label.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(0, 2px)`;
-    }
-    for (const g of this.groups.values()) {
-      if (!g.box) {
-        g.label.style.visibility = 'hidden';
+    const sc = this.currentScene;
+    const chrome = this.chromeRects();
+    const taken: Rect[] = [...chrome];
+    const show = (el: HTMLElement, r: Rect | null, tf: string) => {
+      if (!r || hits(r, taken) || r.x < 0 || r.y < 0 || r.x + r.w > w || r.y + r.h > h) {
+        el.style.visibility = 'hidden';
+        return false;
+      }
+      taken.push(r);
+      el.style.visibility = 'visible';
+      el.style.transform = tf;
+      return true;
+    };
+
+    // Labels of callout targets and focus nodes are placed first so a callout never covers its own target.
+    // Each tries a short list of offsets near its node. A label with no free offset stays hidden.
+    const important = new Set(sc.camera.focusNodes);
+    for (const c of sc.callouts) if (c.targetKind === 'node') important.add(c.target);
+    const nodeTf = (r: Rect) => `translate(${Math.round(r.x + r.w / 2)}px, ${Math.round(r.y + r.h)}px) translate(-50%, -100%)`;
+    for (const id of [...important].sort()) {
+      const v = this.nodes.get(id);
+      if (!v) continue;
+      const r = this.nodeLabelRect(v);
+      if (!r) {
+        v.label.style.visibility = 'hidden';
         continue;
       }
-      this.placeLabel(g.label, new THREE.Vector3(g.box.min.x, g.box.max.y, g.box.max.z), true, -2);
-      g.label.style.transform += ' translate(50%, 0)';
+      const offsets: Array<[number, number]> = [
+        [0, 0],
+        [0, -(r.h + 3)],
+        [r.w / 2 + 4, -(r.h / 2 + 2)],
+        [-(r.w / 2 + 4), -(r.h / 2 + 2)],
+        [0, -2 * (r.h + 3)],
+      ];
+      let placed = false;
+      for (const [dx, dy] of offsets) {
+        const c = { x: r.x + dx, y: r.y + dy, w: r.w, h: r.h };
+        if (c.x < 0 || c.y < 0 || c.x + c.w > w || c.y + c.h > h || hits(c, taken)) continue;
+        taken.push(c);
+        v.label.style.visibility = 'visible';
+        v.label.style.transform = nodeTf(c);
+        placed = true;
+        break;
+      }
+      if (!placed) v.label.style.visibility = 'hidden';
     }
 
-    // Callouts: offset up and right of the anchor, clamped into the stage, stacked to avoid overlap.
-    const placed: { x: number; y: number; w: number; h: number }[] = [];
-    const stageRect = this.container.getBoundingClientRect();
-    for (const v of this.nodes.values()) {
-      if (v.label.style.visibility !== 'visible') continue;
-      const r = v.label.getBoundingClientRect();
-      placed.push({ x: r.left - stageRect.left, y: r.top - stageRect.top, w: r.width, h: r.height });
-    }
+    // 1. Callouts.
     const items = this.calloutEls
       .map((c) => ({ c, a: this.calloutAnchor(c.callout) }))
       .map(({ c, a }) => ({ c, s: a ? this.toScreen(a) : null }))
-      .sort((p, q) => (p.s?.y ?? 0) - (q.s?.y ?? 0));
+      .sort((p, q) => (p.s?.y ?? 0) - (q.s?.y ?? 0) || (p.s?.x ?? 0) - (q.s?.x ?? 0));
     const margin = 8;
     for (const { c, s } of items) {
       if (!s || !s.ok) {
@@ -947,21 +1026,41 @@ export class World {
       }
       const bw = c.box.offsetWidth;
       const bh = c.box.offsetHeight;
-      const right = s.x < w * 0.62;
-      let x = right ? s.x + 34 : s.x - 34 - bw;
-      let y = s.y - 56 - bh / 2;
-      x = Math.max(margin, Math.min(w - bw - margin, x));
-      y = Math.max(margin, Math.min(h - bh - margin, y));
-      for (let guard = 0; guard < 12; guard++) {
-        const hit = placed.find((r) => x < r.x + r.w + 6 && x + bw + 6 > r.x && y < r.y + r.h + 6 && y + bh + 6 > r.y);
-        if (!hit) break;
-        y = hit.y + hit.h + 8;
-        if (y + bh > h - margin) {
-          y = Math.max(margin, hit.y - bh - 8);
-          x = Math.max(margin, Math.min(w - bw - margin, x + (right ? 24 : -24)));
+      const preferRight = s.x < w * 0.62;
+      const clampR = (x: number, y: number): Rect => ({
+        x: Math.max(margin, Math.min(w - bw - margin, x)),
+        y: Math.max(margin, Math.min(h - bh - margin, y)),
+        w: bw,
+        h: bh,
+      });
+      const candidates: Rect[] = [];
+      for (const dist of [0, 40, 80, 130, 190]) {
+        const rx = s.x + 34;
+        const lx = s.x - 34 - bw;
+        const up = s.y - 56 - bh / 2 - dist;
+        const down = s.y + 40 + dist;
+        const sides = preferRight ? [rx, lx] : [lx, rx];
+        for (const x of sides) candidates.push(clampR(x, up));
+        for (const x of sides) candidates.push(clampR(x, down));
+        for (const x of sides) candidates.push(clampR(x + (x === rx ? dist : -dist), s.y - bh / 2));
+      }
+      const blockers = taken;
+      let best = candidates[0];
+      let bestCost = Infinity;
+      for (const r of candidates) {
+        const cost = overlapArea(r, blockers);
+        if (cost === 0) {
+          best = r;
+          bestCost = 0;
+          break;
+        }
+        if (cost < bestCost) {
+          best = r;
+          bestCost = cost;
         }
       }
-      placed.push({ x, y, w: bw, h: bh });
+      taken.push(best);
+      const { x, y } = best;
       c.box.style.visibility = 'visible';
       c.box.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
       const ex = Math.max(x, Math.min(x + bw, s.x));
@@ -975,13 +1074,63 @@ export class World {
       c.line.style.visibility = 'visible';
       c.dot.style.visibility = 'visible';
     }
+
+    // 2 to 6. Node, group, and layer labels by priority.
+    const rank = (v: NodeView) => {
+      if (important.has(v.node.id)) return 0;
+      if (v.state === 'active' || v.state === 'bottleneck' || v.state === 'added') return 1;
+      if (v.state === 'normal') return 3;
+      return 5;
+    };
+    const views = [...this.nodes.values()].sort((a, b) => rank(a) - rank(b) || a.node.id.localeCompare(b.node.id));
+    const placeNodes = (lo: number, hi: number) => {
+      for (const v of views) {
+        const k = rank(v);
+        if (k === 0 || k < lo || k > hi) continue;
+        const r = this.nodeLabelRect(v);
+        show(v.label, r, r ? nodeTf(r) : '');
+      }
+    };
+    placeNodes(0, 1);
+
+    for (const g of [...this.groups.values()].sort((a, b) => a.id.localeCompare(b.id))) {
+      if (!g.box) {
+        g.label.style.visibility = 'hidden';
+        continue;
+      }
+      const s = this.toScreen(new THREE.Vector3(g.box.min.x, g.box.max.y, g.box.max.z));
+      const gw = g.label.offsetWidth || 80;
+      const gh = g.label.offsetHeight || 18;
+      const r = s.ok ? { x: s.x, y: s.y - 2 - gh, w: gw, h: gh } : null;
+      show(g.label, r, r ? `translate(${Math.round(s.x)}px, ${Math.round(s.y - 2)}px) translate(0, -100%)` : '');
+    }
+
+    for (const pl of this.plates) {
+      const p = new THREE.Vector3(this.bounds.minX - PLATE_MARGIN + 0.2, pl.mesh.position.y + PLATE_T / 2, this.bounds.maxZ + PLATE_MARGIN);
+      const s = this.toScreen(p);
+      const lw = pl.label.offsetWidth || 80;
+      const lh = pl.label.offsetHeight || 18;
+      const r = s.ok ? { x: s.x, y: s.y + 2, w: lw, h: lh } : null;
+      show(pl.label, r, `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px) translate(0, 2px)`);
+    }
+
+    placeNodes(2, 5);
+
+    // 7. Envelope tags have the lowest priority.
+    for (const t of this.pendingTags) {
+      const s = this.toScreen(t.pos);
+      const tw = t.el.offsetWidth || 80;
+      const th = t.el.offsetHeight || 18;
+      const r = s.ok ? { x: s.x - tw / 2, y: s.y - 2 - th, w: tw, h: th } : null;
+      show(t.el, r, `translate(${Math.round(s.x)}px, ${Math.round(s.y - 2)}px) translate(-50%, -100%)`);
+    }
   }
 
   // ---------------- couriers ----------------
 
   private createCourier(key: string, f: FlowView, withTag: boolean): CourierView {
     const p = this.palette;
-    const fig = courierFigure(f.flow.label, { figure: p.figure, ink: p.ink, paper: this.settings.theme === 'dark' ? '#E9E4D8' : '#FFFFFF' });
+    const fig = courierFigure(f.flow.label, { figure: p.figure, ink: p.ink, paper: this.settings.theme === 'dark' || this.settings.world === 'cyanotype-blueprint' ? '#E9E4D8' : '#FFFFFF' });
     this.scene.add(fig.root, fig.envelope);
     let tag: HTMLDivElement | null = null;
     if (withTag) {

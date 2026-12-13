@@ -346,6 +346,16 @@ metrics:
     value: "[UNMEASURED]"
     unit: "tokens"
     status: unmeasured
+user_surface:
+  kind: output
+  title: "Conventional harness (thesis, not measured)"
+  lines:
+    - "Task: inspect this repo and summarize the test suite"
+    - "Prompt: long orchestration prompt with workflow policy"
+    - "Tool schemas in the tool list: [UNMEASURED]"
+    - "MCP tool schemas in the tool list: [UNMEASURED]"
+    - "Context tokens on tool schemas per turn: [UNMEASURED]"
+    - "Source: Freehand paper thesis. No hammer run."
 ```
 
 This scene shows a thesis. It is not a measurement. The Freehand paper, which `hammer` cites, describes a common harness pattern.
@@ -406,6 +416,13 @@ metrics:
     unit: "line"
     status: observed
     source: "src/hammer/prompt.md; src/hammer/meter.py"
+user_surface:
+  kind: terminal
+  title: "Terminal: hammer"
+  lines:
+    - "$ hammer -p \"inspect this repo and summarize the test suite\""
+    - "[model answer]"
+    - "[meter] turn [UNMEASURED] | context [UNMEASURED] tok | total in=[UNMEASURED] (cached [UNMEASURED]%) out=[UNMEASURED] | elapsed [UNMEASURED]s | session <id>"
 ```
 
 `hammer` removes the orchestration prompt and the tool registry. The model sees three things.
@@ -454,6 +471,14 @@ metrics:
     value: "[UNMEASURED]"
     unit: "tokens"
     status: unmeasured
+user_surface:
+  kind: terminal
+  title: "hammer REPL"
+  lines:
+    - "> /transcript"
+    - "<session dir>/transcript.json"
+    - "# After the model edits transcript.json, the pre-edit copy is:"
+    - "<session dir>/log/outputs/transcript-edit-NNN.json"
 ```
 
 The framework writes the session to `transcript.json` after every turn. The model can edit this file with the shell tool. It can remove, shorten, or reorder old content.
@@ -506,6 +531,17 @@ metrics:
     value: "[UNMEASURED]"
     unit: "tokens"
     status: unmeasured
+user_surface:
+  kind: terminal
+  title: "Terminal: hammer mcp and --sandbox os"
+  lines:
+    - "$ hammer mcp list"
+    - "[configured servers]"
+    - "$ hammer mcp tools docs"
+    - "$ hammer mcp call docs search '{\"query\": \"retry\"}' | jq ."
+    - "$ hammer --sandbox os -p \"<task>\""
+    - "# If no backend is found on macOS, hammer refuses to run:"
+    - "OS sandbox (--sandbox os) requires /usr/bin/sandbox-exec on macOS, but it was not found."
 ```
 
 New capabilities do not add new tools. In the default `cli` mode, `hammer` puts zero MCP schemas in the tool list. The prompt gets one line that names the configured servers. The model calls them through the shell with `hammer mcp list`, `hammer mcp tools`, and `hammer mcp call`.
@@ -576,6 +612,15 @@ metrics:
   - label: "Cross-model pass-rate delta from adopted skills"
     value: "[UNMEASURED]"
     status: unmeasured
+user_surface:
+  kind: terminal
+  title: "Terminal: hammer outer loop"
+  lines:
+    - "$ hammer eval --suite examples/tasks.jsonl --skills examples/skills --workers 2 --out report.json"
+    - "$ hammer bench --suite examples/tasks.jsonl --models <model-a>,<model-b> --skill-file examples/skills/concise-coder/SKILL.md --split dev --workers 2 --out bench.json"
+    - "$ hammer optimize --suite examples/tasks.jsonl --skill examples/skills/concise-coder/SKILL.md --no-regression --out runs/opt"
+    - "Epoch | Mode | Train | Dev Before | Dev After | Gate | Reason"
+    - "[n] | [mode] | [UNMEASURED] | [UNMEASURED] | [UNMEASURED] | REJECT | no dev gain (hard [UNMEASURED] -> [UNMEASURED], soft [UNMEASURED] -> [UNMEASURED])"
 ```
 
 Domain knowledge and improvement live outside the inner loop. `hammer distill` turns docs into a `SKILL.md`. `hammer eval` scores the skill on a task suite. `hammer bench` runs a models by skills matrix and flags negative transfer when a skill makes a model worse.
@@ -634,6 +679,16 @@ metrics:
     value: "[UNMEASURED]"
     unit: "tokens"
     status: unmeasured
+user_surface:
+  kind: terminal
+  title: "Terminal: hammer start and adopt"
+  lines:
+    - "$ hammer login"
+    - "$ hammer check"
+    - "$ hammer sleep --project . --skill ./skills/local/SKILL.md"
+    - "Sleep cycle finished: no candidate improved the held-out gate; nothing staged."
+    - "$ hammer adopt"
+    - "No staged skill proposals found under ~/.hammer/staged/."
 ```
 
 This is the system you can use today. Install it with `uv tool install --python 3.12 .`. Run `hammer login`, then `hammer check`. Run `hammer -p` with a task for a headless job.

@@ -1,6 +1,6 @@
 import './styles.css';
 import type { ClaimStatus, Diagnostic, Metric, MetricStatus, Phase, Scene, Storyboard, VisualStyle } from '../core/types';
-import { PALETTES, type ThemeName } from './theme';
+import { PALETTES, WORLDS, WORLD_LABELS, isWorld, type ThemeName, type WorldName } from './theme';
 import { escapeHtml, inline, paragraphs } from './md';
 import { World, webglAvailable } from './world';
 
@@ -11,7 +11,10 @@ interface AppState {
   scene: number;
   mode: Mode;
   theme: ThemeName;
+  world: WorldName;
   style: VisualStyle;
+  userView: boolean;
+  baselineOpen: boolean;
   explode: boolean;
   xray: boolean;
   panelOpen: boolean;
@@ -52,7 +55,10 @@ const state: AppState = {
   scene: 0,
   mode: hash.get('mode') === 'playback' ? 'playback' : 'presenter',
   theme: hash.get('theme') === 'dark' ? 'dark' : 'light',
+  world: 'paper-drafting',
   style: 'drafting',
+  userView: hash.get('user') !== '0',
+  baselineOpen: hash.get('baseline') === '1',
   explode: hash.get('explode') === '1',
   xray: hash.get('xray') === '1',
   panelOpen: !mobileQuery.matches,
@@ -89,21 +95,41 @@ root.innerHTML = `
     <p id="subtitle" class="subtitle"></p>
   </div>
   <div class="tools" role="toolbar" aria-label="View controls">
-    <button type="button" class="tool" id="btn-style" aria-pressed="false" title="Visual style (V)"><span class="k" aria-hidden="true">V</span><span class="t" id="style-label">Couriers</span></button>
-    <button type="button" class="tool" id="btn-explode" aria-pressed="false" title="Explode layers (E)"><span class="k" aria-hidden="true">E</span><span class="t">Explode</span></button>
-    <button type="button" class="tool" id="btn-xray" aria-pressed="false" title="X-Ray (X)"><span class="k" aria-hidden="true">X</span><span class="t">X-Ray</span></button>
-    <button type="button" class="tool" id="btn-reset" title="Reset camera (R)"><span class="k" aria-hidden="true">R</span><span class="t">Reset</span></button>
-    <button type="button" class="tool" id="btn-theme" aria-pressed="false" title="Dark theme (T)"><span class="k" aria-hidden="true">T</span><span class="t">Dark</span></button>
-    <button type="button" class="tool" id="btn-mode" aria-pressed="false" title="Playback mode (P)"><span class="k" aria-hidden="true">P</span><span class="t">Playback</span></button>
-    <button type="button" class="tool" id="btn-panel" aria-pressed="true" aria-controls="panel" title="Script panel (S)"><span class="k" aria-hidden="true">S</span><span class="t">Script</span></button>
+    <div class="tgroup seg-ctl wide" role="group" aria-label="Visual style (V)">
+      <span class="tg-k mono" aria-hidden="true">V</span>
+      <button type="button" class="tool" id="btn-style-drafting" data-style="drafting" aria-pressed="true" title="Drafting style: flow particles (V)">Drafting</button>
+      <button type="button" class="tool" id="btn-style-couriers" data-style="anthropomorphic" aria-pressed="false" title="Courier style: figures carry artifacts (V)">Couriers</button>
+    </div>
+    <div class="tgroup seg-ctl wide" role="group" aria-label="Visual world (W)">
+      <span class="tg-k mono" aria-hidden="true">W</span>
+      ${WORLDS.map((w) => `<button type="button" class="tool" data-world="${w}" aria-pressed="false" title="${WORLD_LABELS[w]} world (W)">${WORLD_LABELS[w]}</button>`).join('')}
+    </div>
+    <div class="tgroup narrow-only" role="group" aria-label="Look">
+      <button type="button" class="tool" id="btn-style" title="Visual style (V)"><span class="t" id="style-label">Drafting</span></button>
+      <button type="button" class="tool" id="btn-world" title="Visual world (W)"><span class="t" id="world-label">Paper</span></button>
+    </div>
+    <div class="tgroup" role="group" aria-label="Cutaway">
+      <button type="button" class="tool" id="btn-explode" aria-pressed="false" title="Explode layers (E)"><span class="k" aria-hidden="true">E</span><span class="t">Explode</span></button>
+      <button type="button" class="tool" id="btn-xray" aria-pressed="false" title="X-Ray (X)"><span class="k" aria-hidden="true">X</span><span class="t">X-Ray</span></button>
+      <button type="button" class="tool" id="btn-reset" title="Reset camera (R)"><span class="k" aria-hidden="true">R</span><span class="t">Reset</span></button>
+    </div>
+    <div class="tgroup" role="group" aria-label="Panels and mode">
+      <button type="button" class="tool" id="btn-user" aria-pressed="true" aria-controls="user-view" title="User View card (U)"><span class="k" aria-hidden="true">U</span><span class="t">User</span></button>
+      <button type="button" class="tool" id="btn-theme" aria-pressed="false" title="Dark theme (T)"><span class="k" aria-hidden="true">T</span><span class="t">Dark</span></button>
+      <button type="button" class="tool" id="btn-mode" aria-pressed="false" title="Playback mode (P)"><span class="k" aria-hidden="true">P</span><span class="t">Playback</span></button>
+      <button type="button" class="tool" id="btn-panel" aria-pressed="true" aria-controls="panel" title="Script panel (S)"><span class="k" aria-hidden="true">S</span><span class="t">Script</span></button>
+    </div>
   </div>
 </header>
 <main class="body">
   <section class="stage" id="stage" aria-label="System diorama">
     <div class="overlay" id="overlay"></div>
-    <div class="scene-chip" id="scene-chip" aria-live="polite"></div>
-    <div class="legend" id="legend" aria-label="Legend"></div>
-    <div class="captions" id="captions" aria-live="polite" hidden></div>
+    <div class="scene-chip" id="scene-chip" aria-live="polite" data-obstacle="chip"></div>
+    <div class="dock">
+      <section class="user-view" id="user-view" aria-label="User View" aria-live="polite" data-obstacle="user" hidden></section>
+      <div class="legend" id="legend" aria-label="Legend" data-obstacle="legend"></div>
+    </div>
+    <div class="captions" id="captions" aria-live="polite" data-obstacle="captions" hidden></div>
     <div class="stage-msg" id="stage-msg" role="status"></div>
     <div class="fallback" id="fallback" hidden></div>
   </section>
@@ -147,6 +173,7 @@ const el = {
   stage: $('stage'),
   overlay: $('overlay'),
   chip: $('scene-chip'),
+  userView: $('user-view'),
   legend: $('legend'),
   captions: $('captions'),
   msg: $('stage-msg'),
@@ -166,6 +193,9 @@ const el = {
   btn: {
     style: $('btn-style'),
     styleLabel: $('style-label'),
+    world: $('btn-world'),
+    worldLabel: $('world-label'),
+    user: $('btn-user'),
     explode: $('btn-explode'),
     xray: $('btn-xray'),
     reset: $('btn-reset'),
@@ -194,16 +224,20 @@ function metricRow(m: Metric): string {
 }
 
 function applyThemeVars() {
-  const p = PALETTES[state.theme];
+  const p = PALETTES[state.world][state.theme];
   document.documentElement.dataset.theme = state.theme;
+  document.documentElement.dataset.world = state.world;
   const s = document.documentElement.style;
-  for (const [k, v] of Object.entries(p)) s.setProperty(`--${k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())}`, v);
+  for (const [k, v] of Object.entries(p)) s.setProperty(`--${k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())}`, v || 'transparent');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', p.panel);
 }
 
 function writeHash() {
   const h = new URLSearchParams();
   h.set('scene', String(state.scene + 1));
   if (state.theme !== 'light') h.set('theme', state.theme);
+  if (sb && state.world !== sb.meta.designLanguage) h.set('world', state.world);
+  if (!state.userView) h.set('user', '0');
   if (sb && state.style !== sb.meta.visualStyle) h.set('style', state.style);
   if (state.explode) h.set('explode', '1');
   if (state.xray) h.set('xray', '1');
@@ -233,10 +267,7 @@ function renderStatic() {
   el.overall.className = `badge st-${sb.meta.overallStatus}`;
   el.overall.textContent = `Plan ${sb.meta.overallStatus.toUpperCase()}`;
 
-  el.baseline.innerHTML = `
-    <h2 class="eyebrow">Baseline (Before)</h2>
-    ${sb.beforeMetrics.length ? `<ul class="metrics compact">${sb.beforeMetrics.map(metricRow).join('')}</ul>` : `<p class="muted">No baseline metrics declared in the plan.</p>`}
-  `;
+  renderBaseline();
 
   const total = sb.scenes.reduce((a, s) => a + s.durationSec, 0);
   const phases: { phase: Phase; scenes: Scene[] }[] = [];
@@ -266,6 +297,47 @@ function renderStatic() {
     <span class="lg"><i class="sw risk"></i>Bottleneck / unmeasured</span>`;
 }
 
+function baselineSummary(): string {
+  if (!sb || !sb.beforeMetrics.length) return 'Baseline: no metrics declared';
+  const counts = new Map<string, number>();
+  for (const m of sb.beforeMetrics) counts.set(m.status, (counts.get(m.status) ?? 0) + 1);
+  const order = ['observed', 'verified', 'planned', 'unmeasured'];
+  return `Baseline: ${order.filter((k) => counts.get(k)).map((k) => `${counts.get(k)} ${k}`).join(', ')}`;
+}
+
+function renderBaseline() {
+  if (!sb) return;
+  const has = sb.beforeMetrics.length > 0;
+  const open = state.baselineOpen && has;
+  el.baseline.dataset.open = open ? '1' : '0';
+  el.baseline.innerHTML = `
+    <div class="bl-head">
+      <h2 class="bl-chip"><span class="sr">Baseline (Before). </span><span aria-hidden="true" class="bl-eyebrow">Before</span> <span id="bl-summary">${escapeHtml(baselineSummary())}</span></h2>
+      ${has ? `<button type="button" class="ctl bl-toggle" id="btn-baseline" aria-expanded="${open}" aria-controls="bl-list">${open ? 'Collapse' : 'Expand'}</button>` : ''}
+    </div>
+    ${has ? `<ul class="metrics compact" id="bl-list"${open ? '' : ' hidden'}>${sb.beforeMetrics.map(metricRow).join('')}</ul>` : ''}`;
+  el.baseline.querySelector('#btn-baseline')?.addEventListener('click', () => {
+    state.baselineOpen = !state.baselineOpen;
+    renderBaseline();
+    (el.baseline.querySelector('#btn-baseline') as HTMLElement | null)?.focus();
+  });
+}
+
+function renderUserView() {
+  if (!sb) return;
+  const sc = sb.scenes[state.scene];
+  const u = sc.userSurface;
+  const visible = state.userView && !!u;
+  el.userView.hidden = !visible;
+  root.dataset.user = visible ? 'on' : 'off';
+  if (!u) return;
+  el.userView.dataset.kind = u.kind;
+  const kindLabel = u.kind === 'terminal' ? 'Terminal' : u.kind === 'output' ? 'Output' : 'Interface';
+  el.userView.innerHTML = `
+    <div class="uv-head"><span class="uv-kind mono">User View · ${kindLabel}</span><span class="uv-title">${escapeHtml(u.title)}</span></div>
+    <pre class="uv-body mono">${u.lines.map((line) => `<span class="uv-line${/^\s*[$>#]\s/.test(line) ? ' cmd' : ''}">${escapeHtml(line).replace(/\[UNMEASURED\]/g, '<span class="uv-unm">[UNMEASURED]</span>')}</span>`).join('\n')}</pre>`;
+}
+
 function renderScene() {
   if (!sb) return;
   const sc = sb.scenes[state.scene];
@@ -274,6 +346,7 @@ function renderScene() {
     <div class="chip-top"><span class="mono">Scene ${sc.number} of ${n}</span><span class="phase-tag ph-${sc.phase}">${PHASE_LABEL[sc.phase]}</span>${statusBadge(sc.claimStatus)}</div>
     <h2 class="chip-title">${escapeHtml(sc.title)}</h2>`;
   el.counter.textContent = `${sc.number} / ${n}`;
+  renderUserView();
   el.timeline.querySelectorAll<HTMLButtonElement>('.seg').forEach((b) => {
     const i = Number(b.dataset.scene);
     b.classList.toggle('done', i < state.scene);
@@ -374,7 +447,12 @@ function renderFallback() {
 
 function renderControls() {
   const b = el.btn;
-  b.style.setAttribute('aria-pressed', String(state.style === 'anthropomorphic'));
+  b.styleLabel.textContent = state.style === 'anthropomorphic' ? 'Couriers' : 'Drafting';
+  b.worldLabel.textContent = WORLD_LABELS[state.world];
+  document.querySelectorAll<HTMLButtonElement>('button[data-style]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.style === state.style)));
+  document.querySelectorAll<HTMLButtonElement>('button[data-world]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.world === state.world)));
+  b.user.setAttribute('aria-pressed', String(state.userView));
+  (b.user as HTMLButtonElement).disabled = !!sb && !sb.scenes.some((x) => x.userSurface);
   b.explode.setAttribute('aria-pressed', String(state.explode));
   b.xray.setAttribute('aria-pressed', String(state.xray));
   b.theme.setAttribute('aria-pressed', String(state.theme === 'dark'));
@@ -401,8 +479,8 @@ function goTo(i: number) {
   const changed = next !== state.scene;
   state.scene = next;
   sceneElapsed = 0;
-  world?.setScene(next);
   renderScene();
+  world?.setScene(next);
   writeHash();
   if (changed || state.mode === 'playback') startSceneAudio();
 }
@@ -451,6 +529,22 @@ function setStyle(s: VisualStyle) {
   world?.setStyle(s);
   renderControls();
   writeHash();
+}
+
+function setWorld(w: WorldName) {
+  state.world = w;
+  applyThemeVars();
+  world?.setWorld(w);
+  renderControls();
+  writeHash();
+}
+
+function setUserView(on: boolean) {
+  state.userView = on;
+  renderUserView();
+  renderControls();
+  writeHash();
+  world?.refreshFraming();
 }
 
 function setTheme(t: ThemeName) {
@@ -524,6 +618,10 @@ function playbackTick(dt: number) {
 // ---------------- events ----------------
 
 el.btn.style.addEventListener('click', () => setStyle(state.style === 'drafting' ? 'anthropomorphic' : 'drafting'));
+el.btn.world.addEventListener('click', () => setWorld(WORLDS[(WORLDS.indexOf(state.world) + 1) % WORLDS.length]));
+el.btn.user.addEventListener('click', () => setUserView(!state.userView));
+document.querySelectorAll<HTMLButtonElement>('button[data-style]').forEach((b) => b.addEventListener('click', () => setStyle(b.dataset.style as VisualStyle)));
+document.querySelectorAll<HTMLButtonElement>('button[data-world]').forEach((b) => b.addEventListener('click', () => setWorld(b.dataset.world as WorldName)));
 el.btn.explode.addEventListener('click', () => toggle('explode'));
 el.btn.xray.addEventListener('click', () => toggle('xray'));
 el.btn.reset.addEventListener('click', () => world?.resetCamera());
@@ -613,7 +711,9 @@ document.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
       if (/^[1-9]$/.test(k)) return goTo(Number(k) - 1);
       const map: Record<string, () => void> = {
-        v: () => el.btn.style.click(),
+        v: () => setStyle(state.style === 'drafting' ? 'anthropomorphic' : 'drafting'),
+        w: () => setWorld(WORLDS[(WORLDS.indexOf(state.world) + 1) % WORLDS.length]),
+        u: () => setUserView(!state.userView),
         e: () => el.btn.explode.click(),
         x: () => el.btn.xray.click(),
         r: () => el.btn.reset.click(),
@@ -660,6 +760,7 @@ function mountWorld() {
   try {
     world = new World(el.stage, el.overlay, sb, {
       theme: state.theme,
+      world: state.world,
       style: state.style,
       explode: state.explode,
       xray: state.xray,
@@ -683,13 +784,18 @@ function mountWorld() {
 function loadStoryboard(next: Storyboard, keepScene: boolean) {
   const first = !sb;
   sb = next;
+  if (first) {
+    const hw = hash.get('world');
+    state.world = isWorld(hw) ? hw : sb.meta.designLanguage ?? 'paper-drafting';
+    applyThemeVars();
+  }
   if (first) state.style = (hash.get('style') as VisualStyle) === 'anthropomorphic' ? 'anthropomorphic' : (hash.get('style') as VisualStyle) === 'drafting' ? 'drafting' : sb.meta.visualStyle;
   const fromHash = Number(hash.get('scene'));
   state.scene = keepScene ? Math.min(state.scene, sb.scenes.length - 1) : Number.isFinite(fromHash) && fromHash >= 1 ? Math.min(fromHash - 1, sb.scenes.length - 1) : 0;
   renderStatic();
   renderControls();
-  mountWorld();
   renderScene();
+  mountWorld();
   writeHash();
   if (state.mode === 'playback') startSceneAudio();
 }
@@ -772,6 +878,19 @@ window.__mockitup = {
   setPlaying,
   setStyle,
   setTheme,
+  setWorld,
+  setUserView,
+  overlayBoxes: () => {
+    const sr = el.stage.getBoundingClientRect();
+    const pick = (sel: string) =>
+      [...el.stage.querySelectorAll<HTMLElement>(sel)]
+        .filter((e) => !e.hidden && e.offsetParent !== null && getComputedStyle(e).visibility === 'visible')
+        .map((e) => {
+          const r = e.getBoundingClientRect();
+          return { text: (e.textContent ?? '').trim().slice(0, 40), x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height };
+        });
+    return { callouts: pick('.callout'), labels: pick('.lbl'), chrome: pick('[data-obstacle]') };
+  },
 };
 
 init();

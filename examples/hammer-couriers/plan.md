@@ -272,6 +272,12 @@ callouts:
   - {target: task-envelope, text: "Headless task: hammer -p", severity: info}
   - {target: inner-loop, text: "Short replacement prompt", severity: info}
   - {target: shell, text: "Default model tool: shell", severity: info}
+user_surface:
+  kind: terminal
+  title: "Terminal: hammer"
+  lines:
+    - "$ hammer -p \"<task: find retry guidance in the docs service>\""
+    - "# No tool result yet. The model chooses its own commands."
 ```
 
 A courier takes the task envelope from intake to the Copilot SDK session. The task is to find retry guidance in a configured documentation service. At this point the bench has no tool result and no evidence that a skill would help. Hammer supplies a short replacement prompt and a shell tool. The model chooses its own commands. The outer lab stays out of the run, so no evaluator or skill optimizer handles this envelope.
@@ -300,6 +306,13 @@ callouts:
   - {target: mcp-bridge, text: "A shell command, not another model tool", severity: info}
   - {target: server-request, text: "JSON search arguments", severity: info}
   - {target: bridge-stdout, text: "Result returns on stdout", severity: info}
+user_surface:
+  kind: terminal
+  title: "Shell command run by the model"
+  lines:
+    - "$ hammer mcp call docs search '{\"query\":\"retry\"}'"
+    - "[tool result on stdout]"
+    - "[meter] turn [UNMEASURED] | context [UNMEASURED] tok | total in=[UNMEASURED] (cached [UNMEASURED]%) out=[UNMEASURED] | elapsed [UNMEASURED]s"
 ```
 
 Follow the command envelope to the shell. If a server named `docs` provides a `search` tool, the shell can run `hammer mcp call docs search '{"query":"retry"}'`. The bridge sends the arguments to the server. A return courier brings the tool result to the bridge, which writes to stdout. The shell hands its result back to the loop, and Hammer appends the meter. In bridge mode, the model can use the server without adding its tools to the model's tool list.
@@ -327,6 +340,13 @@ callouts:
   - {target: live-transcript, text: "Editable session history", severity: info}
   - {target: snapshot-archive, text: "log/outputs/transcript-edit-NNN.json", severity: change}
   - {target: context-reload, text: "Keep the current-turn tail", severity: info}
+user_surface:
+  kind: output
+  title: "Session files after one transcript edit"
+  lines:
+    - "transcript.json  (edited history)"
+    - "log/outputs/transcript-edit-NNN.json  (previous saved history)"
+    - "# Reload: import_conversation keeps the current-turn tail"
 ```
 
 The next shell command can edit `transcript.json`, for example to remove a long tool result after recording its useful facts. Hammer checks that the edited history can be converted for SDK import. Before it takes the edit into use, a courier puts a copy of the previous saved history in `log/outputs/transcript-edit-NNN.json`. A different courier brings the edited history back to the loop. Hammer keeps the new items from the current turn and reloads the SDK conversation with `import_conversation`. An invalid edit does not replace the previous history.
@@ -362,6 +382,15 @@ callouts:
   - {target: skill-output, text: "Reusable SKILL.md", severity: info}
   - {target: evaluator-output, text: "Judge revision from human preferences", severity: info}
   - {target: tasks-output, text: "Synthetic tasks with probed verifiers", severity: info}
+user_surface:
+  kind: terminal
+  title: "Terminal: outer lab workstations"
+  lines:
+    - "$ hammer distill --from README.md --from docs/ --name release-runbook --goal \"cut and verify a release\" --out skills/release-runbook --model auto"
+    - "$ hammer mine select --pool pool.json --out runs/mine --max-pairs 20 --anchor-ratio 0.2"
+    - "$ hammer mine ingest --mining-dir runs/mine --answers answers.jsonl --out pairs.jsonl"
+    - "$ hammer evalopt --seed examples/seed_evaluator.json --pairs pairs.jsonl --out runs/evalopt --steps 4"
+    - "$ hammer envgen --from-report report.json --out runs/envgen/tasks.jsonl --count 6"
 ```
 
 The reply goes back to the requester. In the outer lab, each courier starts at a different input tray. `distill` takes selected docs or code and writes a `SKILL.md`. At the judge bench, `mine` selects comparison pairs and ingests human answers. `evalopt` uses the resulting preferences and a seed evaluator to revise an `EvaluatorSpec`. At another bench, `envgen` uses failure reports to generate tasks and probe their verifiers. An operator can run any workstation with the required inputs. The session archive does not feed them automatically.
@@ -397,6 +426,14 @@ callouts:
 metrics:
   - {label: "Model A hard-score delta versus its baseline", value: "[UNMEASURED]", status: unmeasured}
   - {label: "Model B hard-score delta versus its baseline", value: "[UNMEASURED]", status: unmeasured}
+user_surface:
+  kind: terminal
+  title: "Terminal: hammer bench"
+  lines:
+    - "$ hammer bench --suite examples/tasks.jsonl --models <model-a>,<model-b> --skill-file examples/skills/concise-coder/SKILL.md --split dev --workers 2 --out bench.json"
+    - "# bench.json: negative_transfer is true when delta_hard < 0"
+    - "Model A delta_hard: [UNMEASURED]"
+    - "Model B delta_hard: [UNMEASURED]"
 ```
 
 At `hammer bench`, couriers take the same task suite down two model lanes. Each lane runs without the skill and with the candidate. The couriers bring back scores and token counts. The bench subtracts each model's own baseline from its candidate score. A skill could help Model A and lower Model B's hard score. The drop on Model B is negative transfer, even if the average improves. No scores have been measured for this example. Check the matrix before carrying any proposal to adoption review.
@@ -441,6 +478,15 @@ callouts:
   - {target: adopt-desk, text: "Apply the reviewed proposal only", severity: info}
 metrics:
   - {label: "Held-out hard-score delta on the intended model", value: "[UNMEASURED]", status: unmeasured}
+user_surface:
+  kind: terminal
+  title: "Terminal: hammer sleep (no adopt)"
+  lines:
+    - "$ hammer sleep --project . --skill ./skills/local/SKILL.md"
+    - "Staged skill proposal at: <proposal dir>"
+    - "Review <candidate SKILL.md> and run `hammer adopt` to apply."
+    - "# Operator gate: stop if Model B regressed or lacks held-out evidence."
+    - "# hammer adopt is not run in this walkthrough."
 ```
 
 `optimize` tests skill edits on held-out dev tasks and exports `best_skill.md`. Separately, `sleep` redacts local session records and can stage a candidate that clears its gate. Couriers bring the proposal, transfer matrix, and reports from tasks reserved for adoption review. If Model B regressed or lacks held-out evidence, stop here for Model B. The operator controls this gate. `hammer adopt` applies the staged file and backs up an existing target, but does not run the comparison. No adoption occurs in this walkthrough.

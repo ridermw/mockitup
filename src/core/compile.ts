@@ -411,6 +411,7 @@ export function compilePlan(source: string, options: CompileOptions = {}): PlanC
         flowStates: flows,
         callouts,
         metrics,
+        userSurface: s.user_surface ? { kind: s.user_surface.kind, title: s.user_surface.title, lines: s.user_surface.lines } : null,
         deltas,
         script: ps.script,
         captions: ps.script.map(stripInlineMarkdown).filter(Boolean),
@@ -504,6 +505,7 @@ export function compilePlan(source: string, options: CompileOptions = {}): PlanC
         subtitle: fm.subtitle,
         overallStatus: fm.overall_status,
         visualStyle: fm.visual_style,
+        designLanguage: fm.design_language,
         sourceFile: options.planPath ? path.basename(options.planPath) : 'plan.md',
       },
       scope: {

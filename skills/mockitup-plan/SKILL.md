@@ -58,9 +58,11 @@ Copy `references/plan-template.md` to the destination, or run `mockitup init <pa
 5. **Flows.** Add a flow for each real path of data, control, I/O, or events. Use `kind`: `data`, `control`, `io`, or `event`.
 6. **Scenes.** Write at least one `before` scene and one `after` scene. Put `transition` scenes between them. Show one main change per scene.
 7. **Callouts.** Use at most 4 callouts per scene. Keep each callout short, about 3 to 7 words.
-8. **Script.** Write the spoken script as prose below each scene block. Use at most 120 words per scene. Each paragraph becomes one caption in Playback mode.
-9. **After.** Write the `mockitup-after` block. Its `status` must match the `claim_status` of every `after` scene. List concrete checks in `verification_criteria`: a command, an input, and an expected result.
-10. **Constraints.** Write one bullet for each risk, assumption, trade-off, and unknown.
+8. **User surface.** Add a `user_surface` block to each scene. It shows what the end user sees in that scene: the exact command they type, the terminal output, a file or report, or UI text. See "User surfaces" below.
+9. **Script.** Write the spoken script as prose below each scene block. Use at most 120 words per scene. Each paragraph becomes one caption in Playback mode.
+10. **After.** Write the `mockitup-after` block. Its `status` must match the `claim_status` of every `after` scene. List concrete checks in `verification_criteria`: a command, an input, and an expected result.
+11. **Constraints.** Write one bullet for each risk, assumption, trade-off, and unknown.
+12. **Design language.** Optional. Set `design_language` in the frontmatter to pick the visual world. See "Design language" below.
 
 ### Step 4: Validate and fix
 
@@ -92,10 +94,62 @@ Ask the user to step through the scenes. Ask these questions:
 
 - Does each scene show one change?
 - Does any planned item look finished?
+- Does each User View card show the real command or output for that scene?
 - Is any number missing a source?
 - Do the callouts overlap or hide a node?
 
 Edit the plan, validate, and check the viewer again. When the user is satisfied, run `mockitup build <plan.md> --out <dir>` to write a static bundle.
+
+## User surfaces
+
+A `user_surface` shows the end-user experience for one scene. The viewer shows it in a docked User View card. The card stays visible when the user explodes the 3D layers. Press `U` to show or hide it.
+
+```yaml
+user_surface:
+  kind: output                   # terminal | output | ui
+  title: "Dry-run report (planned)"
+  lines:                         # 1 to 12 strings
+    - "path | size | rule"
+    - "[path] | [UNMEASURED] | [rule name]"
+```
+
+Pick `kind` honestly:
+
+- `terminal`: a command that the user types, and its output.
+- `output`: the content of a file, a log record, or a report.
+- `ui`: text that a graphical interface shows.
+
+Rules for truthful surfaces:
+
+1. The surface must match what the scene narrates. A scene about a quarantine step shows the quarantine command, not the scan command.
+2. Use only commands, flags, file paths, and output formats that a cited source states: the plan text, the README, the docs, or the source code. Do not invent a flag or an output format.
+3. Write `[UNMEASURED]` for each runtime value that nobody measured: counts, sizes, tokens, context size, and times.
+4. Use a placeholder such as `[path]` or `<session dir>` for values that change per run. Do not fill them with sample values that look real.
+5. For a planned tool, label the surface as planned, for example `title: "Terminal: cleanup apply (planned)"`. If the plan does not fix a prompt or message text, write `[confirmation prompt: text not final]`.
+6. Use a `#` comment line to explain a step. Keep comments short.
+
+## Design language
+
+The optional frontmatter key `design_language` picks the visual world. The default is `paper-drafting`.
+
+| Value | Look |
+|---|---|
+| `paper-drafting` | Warm paper canvas, charcoal ink, emerald, cobalt, and rust accents. |
+| `cyanotype-blueprint` | Deep blue blueprint canvas with drafted grid lines, white ink, ice-cyan, amber, and mint accents. |
+| `studio-slate` | Neutral slate canvas, sharp contact shadows, vermilion, verdigris, and indigo accents. |
+
+The viewer key `W` cycles the worlds at run time. The key does not change the plan file.
+
+### Custom visual worlds with `impeccable`
+
+To match a project's own design system, pair `mockitup` with the `impeccable` design skill:
+
+1. Run `impeccable` on the project to produce a `DESIGN.md` for that project.
+2. Pick the preset in `design_language` that is closest to that `DESIGN.md`.
+3. Map the `DESIGN.md` color tokens to the preset roles: `canvas`, `ink`, `accent-ok` (verified and observed), `accent-plan` (planned), and `accent-risk` (bottleneck and unmeasured).
+4. Record the mapping in the plan's `## Constraints` or in the project `DESIGN.md`.
+
+Today the viewer renders only the three presets. Custom palettes beyond the presets are future work. The mapping documents intent. It does not change the rendered colors.
 
 ## Narrative guidance
 
@@ -116,6 +170,7 @@ title: "System name"             # required
 subtitle: "One line"             # optional
 overall_status: planned          # observed | planned | verified
 visual_style: drafting           # optional: drafting (default) | anthropomorphic
+design_language: paper-drafting  # optional: paper-drafting (default) | cyanotype-blueprint | studio-slate
 audio_base_path: ./audio         # optional, relative to plan.md
 ---
 ```
@@ -165,6 +220,10 @@ callouts:
   - { target: node-or-flow-or-group-id, text: "Short label", severity: info }   # info (default) | warning | change
 metrics:
   - { label: "...", value: "[UNMEASURED]", status: unmeasured }
+user_surface:                        # optional
+  kind: terminal                     # terminal | output | ui
+  title: "Terminal: tool"
+  lines: ["$ tool run", "Time: [UNMEASURED]"]   # 1 to 12 strings
 ```
 
 ### `## After`: one ```` ```yaml mockitup-after ```` block
@@ -200,7 +259,7 @@ A bullet list. Each bullet is one risk, assumption, trade-off, or unknown.
 |---|---|---|
 | `E_FRONTMATTER_MISSING` | No `---` YAML block at the top. | Add frontmatter with `mockitup: 1`. |
 | `E_SCHEMA_VERSION` | `mockitup` is missing or not 1. | Set `mockitup: 1`. |
-| `E_FRONTMATTER_INVALID` | A frontmatter field is wrong or unknown. | Check `title`, `overall_status`, `visual_style`. Remove unknown keys. |
+| `E_FRONTMATTER_INVALID` | A frontmatter field is wrong or unknown. | Check `title`, `overall_status`, `visual_style`, `design_language`. Remove unknown keys. |
 | `E_YAML_PARSE` | A YAML block does not parse. | Fix indentation and quoting on the reported line. |
 | `E_SECTION_MISSING` | A required H2 section is missing. | Add the section with the exact title. |
 | `E_SECTION_DUPLICATE` | An H2 section appears twice. | Merge them into one. |
@@ -216,7 +275,7 @@ A bullet list. Each bullet is one risk, assumption, trade-off, or unknown.
 | `E_METRIC_UNMEASURED_STATUS` | `[UNMEASURED]` and `unmeasured` do not match. | Use both together, or neither. |
 | `E_SCENE_HEADING` | An H3 in `## Sequence` is not `Scene N: Title`. | Rename the heading. |
 | `E_SCENE_BLOCK_MISSING` | A scene has no `mockitup-scene` block. | Add the block. |
-| `E_SCENE_INVALID` | A scene field is wrong or unknown. | Check the field name and enum value on the reported line. |
+| `E_SCENE_INVALID` | A scene field is wrong or unknown. | Check the field name and enum value on the reported line. A `user_surface` needs `kind`, `title`, and 1 to 12 `lines`. |
 | `E_SCENE_CLAIM_MISSING` | A scene has no `claim_status`. | Add `claim_status`. |
 | `E_SCENE_CLAIM_INVALID` | `claim_status` is not a valid value. | Use `observed`, `planned`, or `verified`. |
 | `E_SCENE_SCRIPT_EMPTY` | A scene has no prose script. | Write the spoken script below the block. |

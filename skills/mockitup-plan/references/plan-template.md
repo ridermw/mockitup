@@ -4,6 +4,7 @@ title: "Replace Me: System Name"
 subtitle: "One line that states what changes"
 overall_status: planned # observed | planned | verified
 visual_style: drafting # drafting | anthropomorphic
+design_language: paper-drafting # paper-drafting | cyanotype-blueprint | studio-slate
 # audio_base_path: ./audio # optional, relative to this file
 ---
 
@@ -54,6 +55,13 @@ node_states: { api: bottleneck }
 flow_states: { user-api: active, api-store: bottleneck }
 callouts:
   - { target: api, text: "Writes block the request path", severity: warning }
+user_surface: # optional: what the end user sees in this scene
+  kind: terminal # terminal | output | ui
+  title: "Terminal: client"
+  lines:
+    - "$ replace-me request"
+    - "[response arrives after the store write]"
+    - "Latency: [UNMEASURED]"
 ```
 
 The API writes to the store before it answers the user. Every request waits for that write.
@@ -69,6 +77,12 @@ node_states: { api: active, worker: added }
 flow_states: { user-api: active, api-worker: active }
 callouts:
   - { target: worker, text: "New: background worker", severity: change }
+user_surface:
+  kind: terminal
+  title: "Terminal: client (planned)"
+  lines:
+    - "$ replace-me request"
+    - "[planned: response before the worker writes]"
 ```
 
 We add a worker. The API hands the write to the worker as a job and answers the user at once.
@@ -86,6 +100,11 @@ callouts:
   - { target: backend, text: "Writes leave the request path", severity: change }
 metrics:
   - { label: "Request latency p95", value: "[UNMEASURED]", status: unmeasured }
+user_surface:
+  kind: output
+  title: "Load test report (planned)"
+  lines:
+    - "Request latency p95: [UNMEASURED]"
 ```
 
 The request path no longer waits for the store. This result is planned. We confirm it with the checks in the After section.

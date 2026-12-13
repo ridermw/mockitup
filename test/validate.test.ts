@@ -26,7 +26,7 @@ describe('valid plans', () => {
   it('diagnostics carry line numbers and sections', () => {
     const r = compile(template());
     const unmeasured = findCode(r, 'W_UNMEASURED');
-    expect(unmeasured.map((d) => d.line)).toEqual([41, 88]);
+    expect(unmeasured.map((d) => d.line)).toEqual([42, 102]);
     expect(unmeasured.map((d) => d.section)).toEqual(['Before', 'Sequence']);
   });
 
@@ -93,7 +93,7 @@ describe('section errors', () => {
   it('E_SECTION_DUPLICATE', () => {
     const src = template() + '\n## Constraints\n\n- Duplicate\n';
     const d = expectCode(compile(src), 'E_SECTION_DUPLICATE', 'error')[0];
-    expect(d.line).toBe(109);
+    expect(d.line).toBe(128);
   });
 
   it('section matching is case-insensitive', () => {
@@ -104,7 +104,7 @@ describe('section errors', () => {
 describe('scope errors', () => {
   it('E_SYSTEM_MISSING', () => {
     const r = compile(mutate(['```yaml mockitup-system', '```yaml']));
-    expect(expectCode(r, 'E_SYSTEM_MISSING', 'error')[0].line).toBe(10);
+    expect(expectCode(r, 'E_SYSTEM_MISSING', 'error')[0].line).toBe(11);
   });
 
   it('E_BLOCK_DUPLICATE for a second system block', () => {
@@ -128,14 +128,14 @@ describe('scope errors', () => {
     const r = compile(mutate(['layer: interface, type: actor', 'layer: interface, type: robot']));
     const d = expectCode(r, 'E_SYSTEM_INVALID', 'error')[0];
     expect(d.message).toMatch(/nodes\[0\]\.type/);
-    expect(d.line).toBe(23);
+    expect(d.line).toBe(24);
   });
 
   it('E_SYSTEM_INVALID for a non-kebab id and unknown fields', () => {
     const r = compile(mutate(['{ id: store, label: "Store"', '{ id: Store_DB, colour: red, label: "Store"']));
     const found = expectCode(r, 'E_SYSTEM_INVALID', 'error');
     expect(found.some((d) => /kebab-case/.test(d.message))).toBe(true);
-    expect(found.find((d) => /colour/.test(d.message))?.line).toBe(26);
+    expect(found.find((d) => /colour/.test(d.message))?.line).toBe(27);
   });
 
   it('E_SYSTEM_EMPTY for zero layers', () => {
@@ -150,7 +150,7 @@ describe('scope errors', () => {
 
   it('E_GROUP_EMPTY', () => {
     const r = compile(mutate(['members: [api, worker]', 'members: []']));
-    expect(expectCode(r, 'E_GROUP_EMPTY', 'error')[0].line).toBe(28);
+    expect(expectCode(r, 'E_GROUP_EMPTY', 'error')[0].line).toBe(29);
   });
 
   it('E_DUPLICATE_ID for flow ids', () => {
@@ -172,12 +172,12 @@ describe('scope errors', () => {
     const r = compile(mutate(['id: end-state', 'id: baseline']));
     const d = expectCode(r, 'E_DUPLICATE_ID', 'error')[0];
     expect(d.section).toBe('Sequence');
-    expect(d.line).toBe(79);
+    expect(d.line).toBe(93);
   });
 
   it('E_UNKNOWN_REF for an unknown layer', () => {
     const r = compile(mutate(['layer: data, type: storage', 'layer: basement, type: storage']));
-    expect(expectCode(r, 'E_UNKNOWN_REF', 'error')[0].line).toBe(26);
+    expect(expectCode(r, 'E_UNKNOWN_REF', 'error')[0].line).toBe(27);
   });
 
   it('E_UNKNOWN_REF for an unknown flow endpoint and group member', () => {
@@ -207,7 +207,7 @@ describe('callout errors', () => {
   it('E_CALLOUT_ABSENT for an absent node', () => {
     const r = compile(mutate([SCENE1_CALLOUT, '  - { target: worker, text: "Not built yet" }']));
     const d = expectCode(r, 'E_CALLOUT_ABSENT', 'error')[0];
-    expect(d.line).toBe(56);
+    expect(d.line).toBe(57);
     expect(d.message).toMatch(/Scene 1/);
   });
 
@@ -247,7 +247,7 @@ describe('metric errors', () => {
   it('E_METRIC_SOURCE when a concrete baseline value has no source', () => {
     const r = compile(mutate([BEFORE_METRIC, '- { label: "Latency", value: 120, unit: ms, status: observed }']));
     const d = expectCode(r, 'E_METRIC_SOURCE', 'error')[0];
-    expect(d.line).toBe(41);
+    expect(d.line).toBe(42);
     expect(d.section).toBe('Before');
   });
 
@@ -264,7 +264,7 @@ describe('metric errors', () => {
     );
     const d = expectCode(r, 'E_METRIC_SOURCE', 'error')[0];
     expect(d.section).toBe('Sequence');
-    expect(d.line).toBe(88);
+    expect(d.line).toBe(102);
   });
 
   it('a concrete metric with a source is accepted', () => {
@@ -274,7 +274,7 @@ describe('metric errors', () => {
 
   it('E_METRIC_UNMEASURED_STATUS when [UNMEASURED] has a non-unmeasured status', () => {
     const r = compile(mutate([BEFORE_METRIC, '- { label: "Latency", value: "[UNMEASURED]", status: observed }']));
-    expect(expectCode(r, 'E_METRIC_UNMEASURED_STATUS', 'error')[0].line).toBe(41);
+    expect(expectCode(r, 'E_METRIC_UNMEASURED_STATUS', 'error')[0].line).toBe(42);
     expectCode(r, 'W_UNMEASURED', 'warning');
   });
 
@@ -336,34 +336,34 @@ describe('sequence errors', () => {
   it('E_SCENES_TOO_FEW', () => {
     const r = compile(mutate([/### Scene 2:[\s\S]*?(?=## After)/, ''], ['phase: before', 'phase: after'], ['claim_status: observed', 'claim_status: planned']));
     const d = expectCode(r, 'E_SCENES_TOO_FEW', 'error')[0];
-    expect(d.line).toBe(44);
+    expect(d.line).toBe(45);
     expect(d.message).toMatch(/found 1/);
   });
 
   it('E_SCENE_HEADING', () => {
     const r = compile(mutate(['### Scene 2: Add the worker', '### Add the worker']));
-    expect(expectCode(r, 'E_SCENE_HEADING', 'error')[0].line).toBe(61);
+    expect(expectCode(r, 'E_SCENE_HEADING', 'error')[0].line).toBe(69);
   });
 
   it('E_SCENE_BLOCK_MISSING', () => {
     const r = compile(mutate(['```yaml mockitup-scene\nid: add-worker', '```yaml\nid: add-worker']));
-    expect(expectCode(r, 'E_SCENE_BLOCK_MISSING', 'error')[0].line).toBe(61);
+    expect(expectCode(r, 'E_SCENE_BLOCK_MISSING', 'error')[0].line).toBe(69);
   });
 
   it('E_SCENE_SCRIPT_EMPTY', () => {
     const r = compile(mutate(['We add a worker. The API hands the write to the worker as a job and answers the user at once.\n', '']));
-    expect(expectCode(r, 'E_SCENE_SCRIPT_EMPTY', 'error')[0].line).toBe(61);
+    expect(expectCode(r, 'E_SCENE_SCRIPT_EMPTY', 'error')[0].line).toBe(69);
   });
 
   it('E_SCENE_CLAIM_MISSING reports only the missing claim, not a schema error', () => {
     const r = compile(mutate(['claim_status: observed\n', '']));
-    expect(expectCode(r, 'E_SCENE_CLAIM_MISSING', 'error')[0].line).toBe(48);
+    expect(expectCode(r, 'E_SCENE_CLAIM_MISSING', 'error')[0].line).toBe(49);
     expect(findCode(r, 'E_SCENE_INVALID')).toEqual([]);
   });
 
   it('E_SCENE_CLAIM_INVALID', () => {
     const r = compile(mutate(['claim_status: observed', 'claim_status: guessed']));
-    expect(expectCode(r, 'E_SCENE_CLAIM_INVALID', 'error')[0].line).toBe(51);
+    expect(expectCode(r, 'E_SCENE_CLAIM_INVALID', 'error')[0].line).toBe(52);
   });
 
   it('E_SCENE_INVALID for a bad phase, a negative duration, and an unknown field', () => {
@@ -373,9 +373,9 @@ describe('sequence errors', () => {
     expect(msgs).toMatch(/mood/);
     expect(msgs).toMatch(/Scene 2 mockitup-scene: "duration_sec"/);
     const lineOf = (re: RegExp) => findCode(r, 'E_SCENE_INVALID').find((d) => re.test(d.message))?.line;
-    expect(lineOf(/"phase"/)).toBe(50);
-    expect(lineOf(/mood/)).toBe(51);
-    expect(lineOf(/duration_sec/)).toBe(68);
+    expect(lineOf(/"phase"/)).toBe(51);
+    expect(lineOf(/mood/)).toBe(52);
+    expect(lineOf(/duration_sec/)).toBe(76);
   });
 
   it('E_SCENE_INVALID for an unknown node state', () => {
@@ -385,7 +385,7 @@ describe('sequence errors', () => {
 
   it('E_SCENE_PHASE_MISSING_BEFORE', () => {
     const r = compile(mutate(['phase: before', 'phase: transition']));
-    expect(expectCode(r, 'E_SCENE_PHASE_MISSING_BEFORE', 'error')[0].line).toBe(44);
+    expect(expectCode(r, 'E_SCENE_PHASE_MISSING_BEFORE', 'error')[0].line).toBe(45);
   });
 
   it('E_SCENE_PHASE_MISSING_AFTER', () => {
@@ -396,24 +396,24 @@ describe('sequence errors', () => {
   it('E_SCENE_PHASE_ORDER', () => {
     const r = compile(mutate(['id: add-worker\nphase: transition', 'id: add-worker\nphase: after'], ['id: end-state\nphase: after', 'id: end-state\nphase: transition']));
     const d = expectCode(r, 'E_SCENE_PHASE_ORDER', 'error')[0];
-    expect(d.line).toBe(76);
+    expect(d.line).toBe(90);
   });
 });
 
 describe('after errors', () => {
   it('E_AFTER_MISSING', () => {
     const r = compile(mutate(['```yaml mockitup-after', '```yaml']));
-    expect(expectCode(r, 'E_AFTER_MISSING', 'error')[0].line).toBe(93);
+    expect(expectCode(r, 'E_AFTER_MISSING', 'error')[0].line).toBe(112);
   });
 
   it('E_AFTER_INVALID', () => {
     const r = compile(mutate([AFTER_STATUS, 'status: done']));
-    expect(expectCode(r, 'E_AFTER_INVALID', 'error')[0].line).toBe(96);
+    expect(expectCode(r, 'E_AFTER_INVALID', 'error')[0].line).toBe(115);
   });
 
   it('E_AFTER_CRITERIA_EMPTY for an empty list', () => {
     const r = compile(mutate([/verification_criteria:\n {2}- .*\n/, 'verification_criteria: []\n']));
-    expect(expectCode(r, 'E_AFTER_CRITERIA_EMPTY', 'error')[0].line).toBe(97);
+    expect(expectCode(r, 'E_AFTER_CRITERIA_EMPTY', 'error')[0].line).toBe(116);
   });
 
   it('E_AFTER_CRITERIA_EMPTY when the list is missing', () => {
@@ -424,7 +424,7 @@ describe('after errors', () => {
   it('E_AFTER_STATUS_MISMATCH when an after scene does not match the After status', () => {
     const r = compile(mutate([AFTER_STATUS, 'status: observed']));
     const d = expectCode(r, 'E_AFTER_STATUS_MISMATCH', 'error')[0];
-    expect(d.line).toBe(76);
+    expect(d.line).toBe(90);
     expect(d.message).toMatch(/"planned".*"observed"/);
   });
 
@@ -433,7 +433,7 @@ describe('after errors', () => {
       mutate(['id: add-worker\nphase: transition\nclaim_status: planned', 'id: add-worker\nphase: after\nclaim_status: observed']),
     );
     const found = expectCode(r, 'E_AFTER_STATUS_MISMATCH', 'error');
-    expect(found.map((d) => d.line)).toEqual([61]);
+    expect(found.map((d) => d.line)).toEqual([69]);
   });
 });
 
@@ -448,7 +448,7 @@ describe('warnings', () => {
   it('W_AUDIO_MISSING', () => {
     const r = compile(mutate(['id: baseline', 'id: baseline\naudio: scene-01.mp3']), { planPath: '/plans/plan.md', fileExists: () => false });
     const d = expectCode(r, 'W_AUDIO_MISSING', 'warning')[0];
-    expect(d.line).toBe(50);
+    expect(d.line).toBe(51);
     expect(r.ok).toBe(true);
   });
 
@@ -466,7 +466,7 @@ describe('warnings', () => {
 
   it('W_CONSTRAINTS_EMPTY', () => {
     const r = compile(mutate([/- Assumption:[\s\S]*$/, 'Nothing listed yet.\n']));
-    expect(expectCode(r, 'W_CONSTRAINTS_EMPTY', 'warning')[0].line).toBe(103);
+    expect(expectCode(r, 'W_CONSTRAINTS_EMPTY', 'warning')[0].line).toBe(122);
   });
 
   it('W_FLOW_OVERRIDE_IGNORED when a flow touching an absent node is set visible', () => {
@@ -478,7 +478,7 @@ describe('warnings', () => {
 
   it('W_GROUP_LAYERS for a group spanning non-adjacent layers', () => {
     const r = compile(mutate(['members: [api, worker]', 'members: [user, store]']));
-    expect(expectCode(r, 'W_GROUP_LAYERS', 'warning')[0].line).toBe(28);
+    expect(expectCode(r, 'W_GROUP_LAYERS', 'warning')[0].line).toBe(29);
   });
 
   it('adjacent-layer groups do not warn', () => {
@@ -498,7 +498,7 @@ describe('warnings', () => {
 
   it('W_SCENE_NUMBER', () => {
     const r = compile(mutate(['### Scene 3: Expected end state', '### Scene 7: Expected end state']));
-    expect(expectCode(r, 'W_SCENE_NUMBER', 'warning')[0].line).toBe(76);
+    expect(expectCode(r, 'W_SCENE_NUMBER', 'warning')[0].line).toBe(90);
   });
 
   it('W_SCRIPT_LONG above 120 words', () => {

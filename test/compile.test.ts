@@ -21,6 +21,7 @@ describe('storyboard shape', () => {
       subtitle: 'One line that states what changes',
       overallStatus: 'planned',
       visualStyle: 'drafting',
+      designLanguage: 'paper-drafting',
       sourceFile: 'my-plan.md',
     });
     expect(sb.scope.summary[0]).toMatch(/^State the system boundary/);
@@ -256,5 +257,72 @@ describe('audio', () => {
     expect(r.storyboard!.scenes[0].audio).toEqual({ src: 'audio/scene-01.mp3', exists: false });
     expect(r.warnings.filter((w) => w.code === 'W_AUDIO_MISSING')).toHaveLength(2);
     expect(r.audioAssets).toHaveLength(1);
+  });
+});
+
+describe('design_language', () => {
+  const line = 'design_language: paper-drafting # paper-drafting | cyanotype-blueprint | studio-slate';
+
+  it('defaults to paper-drafting when omitted', () => {
+    expect(storyboard(mutate([line + '\n', ''])).meta.designLanguage).toBe('paper-drafting');
+  });
+
+  it('accepts cyanotype-blueprint and studio-slate', () => {
+    expect(storyboard(mutate([line, 'design_language: cyanotype-blueprint'])).meta.designLanguage).toBe('cyanotype-blueprint');
+    expect(storyboard(mutate([line, 'design_language: studio-slate'])).meta.designLanguage).toBe('studio-slate');
+  });
+
+  it('rejects unknown worlds', () => {
+    const r = compile(mutate([line, 'design_language: neon-noir']));
+    expect(r.errors.map((d) => d.code)).toContain('E_FRONTMATTER_INVALID');
+  });
+});
+
+describe('user_surface', () => {
+  const block = `user_surface: # optional: what the end user sees in this scene
+  kind: terminal # terminal | output | ui
+  title: "Terminal: client"
+  lines:
+    - "$ replace-me request"
+    - "[response arrives after the store write]"
+    - "Latency: [UNMEASURED]"`;
+  const withSurface = (s: string) => mutate([block, s]);
+  const sceneErrors = (s: string) => compile(withSurface(s)).errors.map((d) => d.code);
+
+  it('carries the surface into the scene and leaves other scenes null', () => {
+    const sb = storyboard(template());
+    const withS = sb.scenes.filter((s) => s.userSurface);
+    expect(withS.length).toBeGreaterThan(0);
+    expect(withS[0].userSurface).toEqual({
+      kind: 'terminal',
+      title: 'Terminal: client',
+      lines: ['$ replace-me request', '[response arrives after the store write]', 'Latency: [UNMEASURED]'],
+    });
+    expect(storyboard(withSurface('')).scenes.every((s) => s.userSurface === null || s.userSurface.kind)).toBe(true);
+  });
+
+  it('accepts output and ui kinds', () => {
+    for (const kind of ['output', 'ui']) {
+      const sb = storyboard(withSurface(`user_surface:\n  kind: ${kind}\n  title: "Panel"\n  lines: ["one"]`));
+      expect(sb.scenes.some((s) => s.userSurface?.kind === kind)).toBe(true);
+    }
+  });
+
+  it('rejects an unknown kind', () => {
+    expect(sceneErrors('user_surface:\n  kind: hologram\n  title: "x"\n  lines: ["a"]')).toContain('E_SCENE_INVALID');
+  });
+
+  it('rejects empty lines', () => {
+    expect(sceneErrors('user_surface:\n  kind: terminal\n  title: "x"\n  lines: []')).toContain('E_SCENE_INVALID');
+  });
+
+  it('rejects more than 12 lines', () => {
+    const lines = Array.from({ length: 13 }, (_, i) => `"line ${i}"`).join(', ');
+    expect(sceneErrors(`user_surface:\n  kind: terminal\n  title: "x"\n  lines: [${lines}]`)).toContain('E_SCENE_INVALID');
+  });
+
+  it('rejects unknown keys and a missing title', () => {
+    expect(sceneErrors('user_surface:\n  kind: terminal\n  title: "x"\n  lines: ["a"]\n  color: red')).toContain('E_SCENE_INVALID');
+    expect(sceneErrors('user_surface:\n  kind: terminal\n  lines: ["a"]')).toContain('E_SCENE_INVALID');
   });
 });

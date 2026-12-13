@@ -356,3 +356,39 @@ The builder may decide the following implementation details without further appr
 - Three.js rendering details (lighting rig, anti-aliasing, geometry proportions, CSS2DRenderer vs projected DOM overlay for callouts).
 - UI framework choice for the lightweight presenter chrome (vanilla TypeScript DOM, Preact, or React) so long as bundle size stays lean and keyboard/accessibility guarantees hold.
 - Exact `DESIGN.md` formatting committed alongside the code, derived from Section 5's Scientific Drafting specification.
+
+---
+
+## Addendum: v2 surfaces and worlds
+
+This addendum adds two optional schema keys and two viewer keys. Plans without the new keys validate and render as before.
+
+### Frontmatter key `design_language`
+
+- Values: `paper-drafting` (default), `cyanotype-blueprint`, `studio-slate`.
+- The compiler copies the value into `storyboard.json` as `meta.designLanguage`.
+- The value picks the starting visual world. `DESIGN.md` defines the palette for each world. Each world must pass WCAG AA text contrast in Light and Dark mode.
+- Custom palettes beyond the three presets are future work. A project can pair `mockitup` with the `impeccable` design skill: run `impeccable` to write a project `DESIGN.md`, pick the closest preset, and map the `DESIGN.md` color tokens to the roles `canvas`, `ink`, `accent-ok`, `accent-plan`, and `accent-risk`.
+
+### Scene key `user_surface`
+
+```yaml
+user_surface:
+  kind: terminal        # terminal | output | ui
+  title: "Terminal: hammer"
+  lines:                # 1 to 12 strings
+    - "$ hammer check"
+```
+
+- The compiler copies the block into `storyboard.json` as `scene.userSurface` with the fields `kind`, `title`, and `lines`.
+- The viewer shows the surface in a docked User View card. The card stays visible when the user explodes the 3D layers.
+- The truthfulness rules apply. A surface uses only commands, flags, paths, and output formats from a cited source. A runtime value that nobody measured shows as `[UNMEASURED]`.
+
+### Viewer keys
+
+| Key | Action |
+|---|---|
+| `U` | Show or hide the User View card. |
+| `W` | Cycle the visual world: `paper-drafting`, then `cyanotype-blueprint`, then `studio-slate`, then back. |
+
+The `W` key changes only the rendered world. It does not change the plan file.

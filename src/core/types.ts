@@ -6,6 +6,9 @@ export const CLAIM_STATUSES = ['observed', 'planned', 'verified'] as const;
 export const METRIC_STATUSES = ['observed', 'planned', 'verified', 'unmeasured'] as const;
 export const PHASES = ['before', 'transition', 'after'] as const;
 export const VISUAL_STYLES = ['drafting', 'anthropomorphic'] as const;
+export const DESIGN_LANGUAGES = ['paper-drafting', 'cyanotype-blueprint', 'studio-slate'] as const;
+export const USER_SURFACE_KINDS = ['terminal', 'output', 'ui'] as const;
+export const USER_SURFACE_MAX_LINES = 12;
 export const CAMERA_PRESETS = ['overview', 'focus', 'isometric', 'top'] as const;
 export const SEVERITIES = ['info', 'warning', 'change'] as const;
 
@@ -21,6 +24,8 @@ export type ClaimStatus = (typeof CLAIM_STATUSES)[number];
 export type MetricStatus = (typeof METRIC_STATUSES)[number];
 export type Phase = (typeof PHASES)[number];
 export type VisualStyle = (typeof VISUAL_STYLES)[number];
+export type DesignLanguage = (typeof DESIGN_LANGUAGES)[number];
+export type UserSurfaceKind = (typeof USER_SURFACE_KINDS)[number];
 export type CameraPreset = (typeof CAMERA_PRESETS)[number];
 export type CalloutSeverity = (typeof SEVERITIES)[number];
 
@@ -85,6 +90,12 @@ export interface StateDelta {
   to: string;
 }
 
+export interface UserSurface {
+  kind: UserSurfaceKind;
+  title: string;
+  lines: string[];
+}
+
 export interface Scene {
   index: number;
   number: number;
@@ -99,6 +110,7 @@ export interface Scene {
   flowStates: Record<string, FlowState>;
   callouts: Callout[];
   metrics: Metric[];
+  userSurface: UserSurface | null;
   deltas: StateDelta[];
   script: string[];
   captions: string[];
@@ -113,6 +125,7 @@ export interface Storyboard {
     subtitle: string;
     overallStatus: ClaimStatus;
     visualStyle: VisualStyle;
+    designLanguage: DesignLanguage;
     sourceFile: string;
   };
   scope: {

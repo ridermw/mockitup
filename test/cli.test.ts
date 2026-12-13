@@ -80,7 +80,7 @@ describe('validate', () => {
     const io = captureIO();
     expect(runValidate(writePlan(template()), {}, io)).toBe(0);
     expect(io.outs.join('\n')).toMatch(/^PASS .*0 error\(s\), 2 warning\(s\), 3 scenes$/m);
-    expect(io.errs.join('\n')).toMatch(/plan\.md:41 {2}warning {2}\[W_UNMEASURED\]/);
+    expect(io.errs.join('\n')).toMatch(/plan\.md:42 {2}warning {2}\[W_UNMEASURED\]/);
   });
 
   it('returns non-zero and prints line-numbered errors for an invalid plan', () => {
@@ -102,7 +102,7 @@ describe('validate', () => {
     expect(runValidate(writePlan(template()), { json: true }, ok)).toBe(0);
     const okJson = JSON.parse(ok.outs.join('\n'));
     expect(okJson).toMatchObject({ ok: true, errors: [], summary: { errorCount: 0, warningCount: 2, sceneCount: 3, unmeasuredCount: 2 } });
-    expect(okJson.warnings[0]).toMatchObject({ severity: 'warning', code: 'W_UNMEASURED', line: 41 });
+    expect(okJson.warnings[0]).toMatchObject({ severity: 'warning', code: 'W_UNMEASURED', line: 42 });
 
     const bad = captureIO();
     expect(runValidate(writePlan(mutate(['## Constraints', '## Notes'])), { json: true }, bad)).toBe(1);

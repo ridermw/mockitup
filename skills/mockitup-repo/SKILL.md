@@ -61,6 +61,18 @@ Stop when you can answer these questions with evidence:
 
 Keep each scene script at 120 words or fewer. Use at most 4 callouts per scene.
 
+### Step 4b: Add a user surface to each scene
+
+Add a `user_surface` block to each scene. It shows what a user of the repository types and sees in that scene. Follow the surface rules in the `mockitup-plan` skill. For a repository audit, also apply these rules:
+
+1. Derive each line from a command example in the repository's README or docs. Record the `file:line` for each command in your notes.
+2. Copy commands, flags, and file paths exactly. Never invent a flag, a subcommand, or an option value.
+3. Prefer documented output. If the docs do not show the output, you may read the source code for the exact message format, for example a `print` or format string. Record that `file:line` too.
+4. Write `[UNMEASURED]` for each runtime value that no cited source measures: tokens, context size, counts, sizes, and times.
+5. Use placeholders such as `<session dir>` or `[path]` for values that change per run.
+6. Match the surface to the scene. A scene about an archive shows the archive path. A scene about a gate shows the gate command and its documented refusal message.
+7. Pick `kind: terminal` for a typed command and its output, `kind: output` for file or report content, and `kind: ui` for interface text.
+
 ### Step 5: Validate and fix
 
 Run:
@@ -92,4 +104,5 @@ When you finish, report:
 - The plan path.
 - The validate result: errors and warnings.
 - The facts you could not verify, and how the plan marks them.
+- The source `file:line` for each `user_surface` command and output format.
 - Confirmation that the target repository has no changes.

@@ -361,6 +361,14 @@ callouts:
   - target: schema-block
     text: "schema path stays blocked"
     severity: warning
+user_surface:
+  kind: terminal
+  title: "hammer REPL"
+  lines:
+    - "$ hammer"
+    - "> /status"
+    - "[meter] turn [UNMEASURED] | context [UNMEASURED] tok | total in=[UNMEASURED] (cached [UNMEASURED]%) out=[UNMEASURED] | elapsed [UNMEASURED]s"
+    - "model: <model>  effort: <effort>  permissions: <mode>  thinking: <on|off>  bg_jobs: [UNMEASURED]  session: <session dir>"
 ```
 
 The slab shows the hammer inner loop as built. The prompt plate is src/hammer/prompt.md. The harness loads that file with mode replace and turns ambient discovery off. One shell socket is open. The tool is bash on POSIX and powershell on Windows. The extra tool rack holds no MCP schema. The live file is transcript.json. The model may edit that file. A meter line is written after each turn. The archive rail, the MCP hose, and the held-out gate sit on the slab. No courier moves. The failures to refuse are a crowded tool list, a lost pre-edit transcript, and a skill write with no held-out check.
@@ -423,6 +431,12 @@ metrics:
     unit: "digits"
     status: observed
     source: "src/hammer/transcript.py"
+user_surface:
+  kind: output
+  title: "Session files after one transcript edit"
+  lines:
+    - "transcript.json  (live file)"
+    - "log/outputs/transcript-edit-NNN.json  (pre-edit snapshot, NNN is 3 digits)"
 ```
 
 The model writes transcript.json through the shell socket. The harness reads the new file hash. Before it adopts that edit, a courier places the pre-edit snapshot on the archive rail. The rail file is log/outputs/transcript-edit-NNN.json. The index is padded to three digits. Live transcript.json stays in the frame. The archive file stays in the frame. Facts cut from the live file remain readable on the rail. The session then reloads the adopted transcript through import_conversation. If the API rejects the edit, the harness can restore the last accepted snapshot. Only this archive transfer moves.
@@ -485,6 +499,14 @@ metrics:
     unit: "schemas"
     status: observed
     source: "docs/workflows.md"
+user_surface:
+  kind: terminal
+  title: "Terminal: hammer mcp through the shell"
+  lines:
+    - "$ hammer mcp list --json"
+    - "$ hammer mcp tools docs --json"
+    - "$ hammer mcp call docs search '{\"query\": \"retry\"}' | jq ."
+    - "# Sandbox ring off. Opt in with --sandbox os."
 ```
 
 Default cli mode adds no MCP schema to the tool list. The prompt gains one line that names the configured servers. The model calls hammer mcp through the one shell socket. The hose can list servers, list tools, or call one tool. Stdout returns to the shell. The operator can pipe that stdout to jq or Python. The extra rack stays empty. The schema path into the rack stays blocked. The OS sandbox is a separate ring. It is off unless you set --sandbox os. macOS uses sandbox-exec. Linux uses bwrap. A missing backend fails closed. The ring can be removed. This scene leaves the ring off.
@@ -546,6 +568,14 @@ callouts:
   - target: optimize-sleep
     text: "edit stops at the gate"
     severity: info
+user_surface:
+  kind: terminal
+  title: "Terminal: hammer optimize"
+  lines:
+    - "$ hammer optimize --suite examples/tasks.jsonl --skill examples/skills/concise-coder/SKILL.md --no-regression --out runs/opt"
+    - "Epoch | Mode | Train | Dev Before | Dev After | Gate | Reason"
+    - "[n] | [mode] | [UNMEASURED] | [UNMEASURED] | [UNMEASURED] | REJECT | no dev gain (hard [UNMEASURED] -> [UNMEASURED], soft [UNMEASURED] -> [UNMEASURED])"
+    - "[n] | [mode] | [UNMEASURED] | [UNMEASURED] | [UNMEASURED] | REJECT | blocked by no-regression gate: regressed tasks [ids]"
 ```
 
 Distill, bench, mine, evalopt, envgen, optimize, and sleep can make candidate work. None of them is hammer adopt. Distill may write a candidate SKILL.md to an output path. Bench scores skills across models and flags negative transfer when delta_hard is below zero. Mine and evalopt evolve a judge spec. Envgen builds probed tasks from prior failures. Optimize and sleep carry a skill edit to the held-out dev gate. Those couriers stop at the gate. They do not enter adopt. A pass needs higher dev mean_hard, or higher mean_soft when mean_hard is equal. The flag --no-regression can also block a drop on a passing dev task. The adopt path stays blocked.
@@ -604,6 +634,15 @@ callouts:
   - target: adopt-bay
     text: "bay stays shut"
     severity: info
+user_surface:
+  kind: terminal
+  title: "Terminal: hammer sleep and adopt"
+  lines:
+    - "$ hammer sleep --project . --skill ./skills/local/SKILL.md"
+    - "Sleep cycle finished: no candidate improved the held-out gate; nothing staged."
+    - "$ hammer adopt"
+    - "No staged skill proposals found under ~/.hammer/staged/."
+    - "# Run stamp: *.meta.json and append-only costs.csv"
 ```
 
 A candidate that misses the gate does not cross. A courier sets it on the reject shelf. Bench also marks a cell for this hold when a skill lowers hard score on a model. The shelf is a hold in this cutaway. It is not a directory name in the repository. The failed item stays visible. A second courier sets the run stamp beside it. The stamp is *.meta.json plus append-only costs.csv. Those files store config fingerprints, input fingerprints, and cost rows. The adopt bay stays shut. If sleep finds no held-out gain, it stages nothing. A shelf item is not a skill to install.
@@ -670,6 +709,14 @@ metrics:
   - label: "Live held-out score delta"
     value: "[UNMEASURED]"
     status: unmeasured
+user_surface:
+  kind: terminal
+  title: "Terminal: hammer adopt"
+  lines:
+    - "$ hammer adopt"
+    - "Adopted staged skill into <target SKILL.md>"
+    - "Backed up previous skill to <target SKILL.md>.bak-YYYYMMDD-HHMMSS"
+    - "Live held-out score delta: [UNMEASURED]"
 ```
 
 Sleep stages a proposal only after a gate pass. The courier carries that staged winner to hammer adopt. Adopt writes the staged proposal onto the target SKILL.md and keeps a timestamped .bak copy. The reject shelf stays in frame with failed items, meta.json, and costs.csv. The archive rail stays beside live transcript.json. The extra tool rack stays empty. The MCP hose still enters only through the shell socket. These three holds are observed behavior in this repository. They are not a planned redesign. This plan states no live score delta. Run the After checks before you adopt a skill on an ungated model.

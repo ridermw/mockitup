@@ -78,6 +78,14 @@ callouts:
   - { target: user, text: "Decides by folder size alone", severity: warning }
 metrics:
   - { label: "Undo path after rm -rf", value: "none", status: observed, source: "rm(1) manual page" }
+user_surface:
+  kind: terminal
+  title: "Terminal: manual cleanup today"
+  lines:
+    - "$ du [folder]"
+    - "[UNMEASURED]  [folder]"
+    - "$ rm -rf [folder]"
+    - "# No undo. rm unlinks files and keeps no copy."
 ```
 
 This is the current path. The developer runs du, finds a large folder, and runs rm -rf on it.
@@ -97,6 +105,13 @@ flow_states: { user-cli: active, cli-scanner: active, scanner-read: active, scan
 callouts:
   - { target: scanner-read, text: "Reads metadata. Writes nothing.", severity: change }
   - { target: rules, text: "Each match records its rule", severity: change }
+user_surface:
+  kind: terminal
+  title: "Terminal: cleanup scan (planned)"
+  lines:
+    - "$ cleanup scan"
+    - "# Planned: reads file metadata only. Writes nothing."
+    - "# Planned: each match keeps the name of its rule."
 ```
 
 We plan a cleanup CLI. The first command is cleanup scan.
@@ -118,6 +133,14 @@ callouts:
   - { target: report-user, text: "Path, size, and rule per file", severity: info }
 metrics:
   - { label: "Files changed by a dry run", value: "[UNMEASURED]", status: unmeasured }
+user_surface:
+  kind: output
+  title: "Dry-run report (planned)"
+  lines:
+    - "path | size | rule"
+    - "[path] | [UNMEASURED] | [rule name]"
+    - "Mode: dry run (default)"
+    - "Files changed by this run: [UNMEASURED]"
 ```
 
 The rule set sends its matches to a dry-run report. The report lists each file, its size, and the rule that matched it.
@@ -137,6 +160,15 @@ flow_states: { user-cli: active, move-quarantine: active }
 callouts:
   - { target: user-cli, text: "Explicit confirmation per run", severity: change }
   - { target: move-quarantine, text: "Move, not delete", severity: change }
+user_surface:
+  kind: terminal
+  title: "Terminal: cleanup apply (planned)"
+  lines:
+    - "$ cleanup apply"
+    - "[confirmation prompt: text not final]"
+    - "# Planned: after confirmation, move each file to quarantine. No delete."
+    - "$ cleanup restore [path]"
+    - "# Planned: move the file back to its original path."
 ```
 
 The developer reads the report and runs cleanup apply. The CLI asks for confirmation before it moves any file.
@@ -156,6 +188,16 @@ flow_states: { user-cli: active, cli-audit: active }
 callouts:
   - { target: audit-log, text: "Append-only record", severity: change }
   - { target: safety-net, text: "Quarantine plus log allow restore", severity: info }
+user_surface:
+  kind: output
+  title: "Audit log record (planned fields)"
+  lines:
+    - "original path: [path]"
+    - "quarantine path: [path]"
+    - "size: [UNMEASURED]"
+    - "rule: [rule name]"
+    - "time: [timestamp]"
+    - "# Append-only. cleanup restore reads this log."
 ```
 
 Each move writes one record to the audit log. The record holds the original path, the quarantine path, the size, the matched rule, and the time.
@@ -179,6 +221,17 @@ metrics:
   - { label: "Space freed per cleanup run", value: "[UNMEASURED]", status: unmeasured }
   - { label: "Wrong moves per month", value: "[UNMEASURED]", status: unmeasured }
   - { label: "Time to restore one file", value: "[UNMEASURED]", status: unmeasured }
+user_surface:
+  kind: terminal
+  title: "Terminal: cleanup workflow (planned)"
+  lines:
+    - "$ cleanup scan"
+    - "# Dry-run report: path, size, rule"
+    - "$ cleanup apply"
+    - "[confirmation prompt: text not final]"
+    - "$ cleanup restore [path]"
+    - "Space freed per run: [UNMEASURED]"
+    - "Time to restore one file: [UNMEASURED]"
 ```
 
 This is the planned end state. The manual rm path is no longer part of the cleanup workflow.
