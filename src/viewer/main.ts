@@ -23,6 +23,7 @@ interface AppState {
   speed: number;
   muted: boolean;
   volume: number;
+  narration: boolean;
   reducedMotion: boolean;
 }
 
@@ -67,6 +68,7 @@ const state: AppState = {
   speed: SPEEDS.includes(Number(hash.get('speed'))) ? Number(hash.get('speed')) : 1,
   muted: false,
   volume: 0.8,
+  narration: hash.get('narration') !== '0',
   reducedMotion: hash.get('motion') === 'reduce' || motionQuery.matches,
 };
 if (hash.get('panel') === '0') state.panelOpen = false;
@@ -79,6 +81,17 @@ let webglError: string | null = hash.get('nowebgl') === '1' ? 'WebGL is turned o
 let panelBeforePlayback = state.panelOpen;
 let sceneElapsed = 0;
 let audioActive = false;
+type NarrationEngine = 'audio' | 'speech' | 'silent' | 'off';
+let engine: NarrationEngine = 'off';
+let speechToken = 0;
+let speechStarted = false;
+let speechEnded = false;
+let speechChar = 0;
+let speechLen = 1;
+let speechWatchdog = 0;
+let narrationProgress = 0;
+let activeCue: string | null = null;
+const SPEECH_WATCHDOG_MS = 1500;
 let devErrors: { file: string; errors: Diagnostic[] } | null = null;
 
 // ---------------- DOM skeleton ----------------
@@ -159,6 +172,7 @@ root.innerHTML = `
   </div>
   <div class="timeline" id="timeline" role="group" aria-label="Scene timeline"></div>
   <div class="audio-ctl" id="audio-ctl" hidden>
+    <button type="button" class="ctl" id="btn-narration" aria-pressed="true" title="Voice walkthrough: plays scene audio, or reads the script with the browser voice">Narration</button>
     <button type="button" class="ctl" id="btn-mute" aria-pressed="false">Mute</button>
     <label class="vol"><span class="sr">Volume</span><input type="range" id="volume" min="0" max="1" step="0.05" value="0.8" /></label>
   </div>
@@ -168,6 +182,7 @@ root.innerHTML = `
 `;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const narrationBtn = $('btn-narration');
 const el = {
   title: $('title'),
   subtitle: $('subtitle'),
@@ -246,6 +261,7 @@ function writeHash() {
   if (state.explode) h.set('explode', '1');
   if (state.xray) h.set('xray', '1');
   if (state.mode === 'playback') h.set('mode', 'playback');
+  if (!state.narration) h.set('narration', '0');
   history.replaceState(null, '', '#' + h.toString());
 }
 
@@ -293,7 +309,6 @@ function renderStatic() {
     )
     .join('');
   el.timeline.querySelectorAll<HTMLButtonElement>('.seg').forEach((b) => b.addEventListener('click', () => goTo(Number(b.dataset.scene))));
-  el.audioCtl.hidden = !sb.scenes.some((s) => s.audio);
 
   el.legend.innerHTML = `
     <span class="lg"><i class="sw solid"></i>Observed / verified</span>
@@ -415,17 +430,37 @@ function renderPanel() {
   }
 }
 
+/** The last narration cue at or before the progress point (0 to 1), or null. */
+function cueAt(scene: Scene, progress: number): string | null {
+  let name: string | null = null;
+  for (const c of scene.cues ?? []) if (c.ratio <= progress + 1e-6) name = c.name;
+  return name;
+}
+
 function renderCaptions(progress: number) {
   if (!sb) return;
+  narrationProgress = progress;
   const show = state.mode === 'playback';
   el.captions.hidden = !show;
-  if (!show) return;
+  if (!show) {
+    if (activeCue !== null) {
+      activeCue = null;
+      world?.setActiveCue(null);
+    }
+    return;
+  }
   const sc = sb.scenes[state.scene];
   const i = captionIndex(sc, progress);
   const text = sc.captions[i] ?? '';
-  if (el.captions.dataset.key !== `${state.scene}:${i}`) {
-    el.captions.dataset.key = `${state.scene}:${i}`;
-    el.captions.innerHTML = `<p>${inline(text)}</p>`;
+  const cue = cueAt(sc, progress);
+  if (cue !== activeCue) {
+    activeCue = cue;
+    world?.setActiveCue(cue);
+  }
+  const key = `${state.scene}:${i}:${cue ?? ''}`;
+  if (el.captions.dataset.key !== key) {
+    el.captions.dataset.key = key;
+    el.captions.innerHTML = `<p>${inline(text)}</p>${cue ? `<span class="cue-chip mono" aria-label="Narration cue ${escapeHtml(cue)}">cue: ${escapeHtml(cue)}</span>` : ''}`;
   }
   const seg = el.timeline.querySelector<HTMLElement>(`.seg[data-scene="${state.scene}"] .seg-fill`);
   if (seg) seg.style.transform = `scaleX(${Math.min(1, progress)})`;
@@ -464,6 +499,8 @@ function renderControls() {
   b.panel.setAttribute('aria-pressed', String(state.panelOpen));
   b.play.textContent = state.playing ? 'Pause' : 'Play';
   b.play.setAttribute('aria-label', state.playing ? (state.mode === 'playback' ? 'Pause playback' : 'Pause simulation') : state.mode === 'playback' ? 'Start playback' : 'Resume simulation');
+  narrationBtn.setAttribute('aria-pressed', String(state.narration));
+  el.audioCtl.hidden = !(state.mode === 'playback' || (!!sb && sb.scenes.some((x) => x.audio)));
   b.mute.setAttribute('aria-pressed', String(state.muted));
   b.mute.textContent = state.muted ? 'Unmute' : 'Mute';
   el.speed.value = String(state.speed);
@@ -526,8 +563,12 @@ function setPlaying(p: boolean) {
   if (state.mode === 'playback') {
     if (p) {
       if (audioActive) el.audio.play().catch(() => (audioActive = false));
+      else if (engine === 'speech' && speechStarted && !speechEnded) speech()?.resume();
       else startSceneAudio();
-    } else el.audio.pause();
+    } else {
+      el.audio.pause();
+      if (engine === 'speech') speech()?.pause();
+    }
   }
   renderControls();
 }
@@ -577,25 +618,93 @@ function setPanel(open: boolean) {
   if (open && mobileQuery.matches) el.panel.focus({ preventScroll: true });
 }
 
+function speech(): SpeechSynthesis | null {
+  return typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance !== 'undefined' ? window.speechSynthesis : null;
+}
+
 function stopAudio() {
   audioActive = false;
   el.audio.pause();
   el.audio.removeAttribute('src');
+  speechToken++;
+  window.clearTimeout(speechWatchdog);
+  if (engine === 'speech') speech()?.cancel();
+  engine = 'off';
 }
 
+/**
+ * Starts the voice for the current scene. Order: the scene audio file, then the browser
+ * speech voice, then a silent timer. The silent timer also applies when no voice starts
+ * within SPEECH_WATCHDOG_MS (for example, a headless browser with no voices).
+ */
 function startSceneAudio() {
   if (!sb) return;
   stopAudio();
   if (state.mode !== 'playback' || !state.playing) return;
   const sc = sb.scenes[state.scene];
-  if (!sc.audio || !sc.audio.exists || state.muted) return;
-  el.audio.src = sc.audio.src;
-  el.audio.volume = state.volume;
-  audioActive = true;
-  el.audio.play().catch(() => {
-    // Autoplay can be blocked. The scene then falls back to the duration timer.
-    audioActive = false;
-  });
+  engine = 'silent';
+  if (!state.narration || state.muted) return;
+  if (sc.audio?.exists) {
+    el.audio.src = sc.audio.src;
+    el.audio.volume = state.volume;
+    audioActive = true;
+    engine = 'audio';
+    el.audio.play().catch(() => {
+      // Autoplay can be blocked. The scene then falls back to the duration timer.
+      audioActive = false;
+      engine = 'silent';
+    });
+    return;
+  }
+  const synth = speech();
+  const text = sc.captions.join(' ').replace(/[`*_]/g, '');
+  if (!synth || !text) return;
+  const token = ++speechToken;
+  const u = new SpeechSynthesisUtterance(text);
+  const estSec = (sc.wordCount / 150) * 60;
+  u.rate = Math.min(1.5, Math.max(1, estSec / (sc.durationSec * 0.9)));
+  u.volume = state.volume;
+  u.lang = 'en-US';
+  speechStarted = false;
+  speechEnded = false;
+  speechChar = 0;
+  speechLen = Math.max(1, text.length);
+  u.onstart = () => {
+    if (token === speechToken) speechStarted = true;
+  };
+  u.onboundary = (e) => {
+    if (token === speechToken) speechChar = e.charIndex;
+  };
+  u.onend = () => {
+    if (token === speechToken) speechEnded = true;
+  };
+  u.onerror = () => {
+    if (token === speechToken && engine === 'speech') engine = 'silent';
+  };
+  engine = 'speech';
+  try {
+    synth.cancel();
+    synth.speak(u);
+  } catch {
+    engine = 'silent';
+    return;
+  }
+  speechWatchdog = window.setTimeout(() => {
+    if (token !== speechToken || speechStarted) return;
+    synth.cancel();
+    engine = 'silent';
+  }, SPEECH_WATCHDOG_MS);
+}
+
+function setNarration(on: boolean) {
+  state.narration = on;
+  if (state.mode === 'playback') {
+    const keep = sceneElapsed;
+    startSceneAudio();
+    sceneElapsed = keep;
+  }
+  renderControls();
+  writeHash();
 }
 
 el.audio.addEventListener('ended', () => {
@@ -603,6 +712,7 @@ el.audio.addEventListener('ended', () => {
 });
 el.audio.addEventListener('error', () => {
   audioActive = false;
+  if (engine === 'audio') engine = 'silent';
 });
 
 function advance() {
@@ -620,6 +730,15 @@ function playbackTick(dt: number) {
   let progress: number;
   if (audioActive && el.audio.duration > 0 && isFinite(el.audio.duration)) {
     progress = el.audio.currentTime / el.audio.duration;
+  } else if (engine === 'speech' && speechStarted) {
+    // The voice sets the pace. The scene waits for the voice to end, for at most 50% extra time.
+    sceneElapsed += dt;
+    const timed = sceneElapsed / sc.durationSec;
+    progress = speechEnded ? 1 : Math.min(0.999, speechChar / speechLen);
+    if ((speechEnded && timed >= 1) || timed >= 1.5) {
+      advance();
+      return;
+    }
   } else {
     sceneElapsed += dt;
     progress = sceneElapsed / sc.durationSec;
@@ -768,6 +887,7 @@ el.btn.close.addEventListener('click', () => {
 el.btn.prev.addEventListener('click', () => goTo(state.scene - 1));
 el.btn.next.addEventListener('click', () => goTo(state.scene + 1));
 el.btn.play.addEventListener('click', () => setPlaying(!state.playing));
+narrationBtn.addEventListener('click', () => setNarration(!state.narration));
 el.btn.mute.addEventListener('click', () => {
   state.muted = !state.muted;
   el.audio.muted = state.muted;
@@ -1024,6 +1144,11 @@ window.__mockitup = {
   setTheme,
   setWorld,
   setUserView,
+  setNarration,
+  get narration() {
+    return { enabled: state.narration, engine, activeCue, progress: Math.round(narrationProgress * 1000) / 1000 };
+  },
+  cueBoxes: () => [...el.stage.querySelectorAll<HTMLElement>('.callout.cue-active')].map((e) => ({ target: e.dataset.target ?? '', cue: e.dataset.cue ?? null, text: (e.textContent ?? '').trim() })),
   showTooltip: (id: string | null) => showTooltip(id, true),
   get tooltip() {
     if (!tipId || el.tip.hidden) return null;

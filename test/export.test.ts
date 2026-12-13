@@ -143,6 +143,28 @@ describe('export: audio-manifest', () => {
     });
   });
 
+  it('writes SSML cue marks, cue times, and captions.vtt (pocket-arcade-decompile)', async () => {
+    const plan = path.join(ROOT, 'examples', 'pocket-arcade-decompile', 'plan.md');
+    const sb = storyboardOf(plan);
+    const { out } = await exportTo(plan, 'audio-manifest');
+    const m = readJson(path.join(out, 'audio-manifest.json'));
+    m.scenes.forEach((e: any, i: number) => {
+      const s = sb.scenes[i]!;
+      expect(e.cues.map((c: any) => c.name)).toEqual(s.cues.map((c) => c.name));
+      for (const c of s.cues) expect(e.ssml).toContain(`<mark name="${c.name}"/>`);
+      for (const c of e.cues) {
+        expect(c.atSec).toBeGreaterThanOrEqual(e.startSec);
+        expect(c.atSec).toBeLessThanOrEqual(e.startSec + e.durationSec);
+      }
+      expect(e.text).not.toContain('<mark');
+      expectWellFormedXml(e.ssml);
+    });
+    const vtt = readFileSync(path.join(out, 'captions.vtt'), 'utf8');
+    expect(vtt.startsWith('WEBVTT\n')).toBe(true);
+    expect(vtt).not.toContain('<mark');
+    expect(vtt).toContain(`--> ${'00:03:38.000'}`);
+  });
+
   it('escapes XML and adds a break between paragraphs', () => {
     const ssml = toSsml(['Compare a < b & "c". Then stop.', "Run `rm` on Bob's > files."]);
     expectWellFormedXml(ssml);
@@ -229,6 +251,7 @@ describe('export: video', () => {
     const list = readFileSync(path.join(out, 'frames.txt'), 'utf8');
     for (const s of sb.scenes) expect(list).toContain(`duration ${s.durationSec}`);
     expect(existsSync(path.join(out, 'frames'))).toBe(false);
+    expect(readFileSync(path.join(out, 'captions.vtt'), 'utf8').startsWith('WEBVTT\n')).toBe(true);
   });
 });
 

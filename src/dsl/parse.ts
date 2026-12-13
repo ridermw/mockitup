@@ -77,7 +77,7 @@ interface SceneDecl extends Src {
   view: { explode?: boolean; xray?: boolean; style?: string; line: number } | null;
   states: { id: string; state: string; line: number }[];
   flows: { ref: FlowRef; state: string }[];
-  callouts: { target: string | FlowRef; text: string; severity?: string; line: number }[];
+  callouts: { target: string | FlowRef; text: string; severity?: string; cue?: string; line: number }[];
   tooltips: { id: string; text: string; line: number }[];
   metrics: MetricDecl[];
   surface?: { kind: string; title: string; lines: string[]; line: number };
@@ -410,9 +410,15 @@ function parseScene(head: RawLine, body: RawLine[], prog: Program, errors: Synta
         case 'callout': {
           const ref = parseFlowRef(cc);
           const text = cc.str('the callout text');
-          const severity = cc.done ? undefined : cc.word('the severity (info, warning, or change)');
-          cc.end();
-          sc.callouts.push({ target: ref.id ?? ref, text, severity, line: l.no });
+          let severity: string | undefined;
+          let cue: string | undefined;
+          while (!cc.done) {
+            const w = cc.word('the severity (info, warning, or change) or "cue <name>"');
+            if (w === 'cue' && cue === undefined) cue = cc.word('the cue name');
+            else if (severity === undefined) severity = w;
+            else cc.fail(`unexpected "${w}" after the callout. Use: callout <target> "text" [info|warning|change] [cue <name>].`);
+          }
+          sc.callouts.push({ target: ref.id ?? ref, text, severity, cue, line: l.no });
           break;
         }
         case 'tooltip': {
@@ -766,6 +772,7 @@ export function desugar(block: DslBlock): DesugarResult {
           const target = typeof c.target === 'string' ? c.target : flowFor(c.target);
           const parts = [`target: ${q(target)}`, `text: ${q(c.text)}`];
           if (c.severity !== undefined) parts.push(`severity: ${q(c.severity)}`);
+          if (c.cue !== undefined) parts.push(`cue: ${q(c.cue)}`);
           emit(`  - { ${parts.join(', ')} }`, c.line);
         }
       }

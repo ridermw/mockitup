@@ -290,8 +290,10 @@ A planned item must never render with the solid observed material.
 - **Stage:** the 3D viewport, callouts, a camera reset button, and a warning mark when the scene has `[UNMEASURED]` metrics.
 - **Baseline strip:** collapsible. It is collapsed by default to a summary chip, for example `Baseline: 2 observed, 2 unmeasured`, with an Expand button. Expanded, it lists each `## Before` metric with its status badge.
 - **Right panel:** tabs **Script** (narrative, Baseline strip from `## Before` metrics, scene metrics, state deltas) and **Constraints** (non-goals, risks, assumptions, unknowns). Collapsible.
-- **Control bar:** Prev, Play/Pause, Next, speed, timeline scrubber with phase segments, Presenter/Playback toggle, audio mute and volume (only when a scene has audio).
+- **Control bar:** Prev, Play/Pause, Next, speed, timeline scrubber with phase segments, Presenter/Playback toggle, and the audio group: Narration, Mute, and volume. The audio group shows in Playback mode, or in Presenter mode when a scene has audio. A pressed control button (`aria-pressed="true"`) uses the inverted ink fill, the same as a pressed tool button.
 - **Playback mode:** the right panel collapses. Captions show at the bottom. The scene advances when its audio ends, or after `duration_sec` when there is no audio.
+- **Narration:** on by default in Playback mode. The voice source order is: the scene audio file, then the browser voice (`speechSynthesis`), then silent captions on the scene timer. With the browser voice, the scene advances when the voice ends and `duration_sec` has passed, or at 1.5 times `duration_sec`.
+- **Cue highlight:** when narration reaches a `<mark:name/>` cue, the linked callout gets a 3px outline in the accent color, and its leader line and dot thicken. The caption shows a monospace `cue: name` chip. The highlight transition is off when the user prefers reduced motion.
 
 ## 13. Keyboard map
 

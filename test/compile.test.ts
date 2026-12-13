@@ -147,10 +147,10 @@ describe('callouts', () => {
   const sb = storyboard(template());
 
   it('resolves target kinds and default severity', () => {
-    expect(sb.scenes[0].callouts).toEqual([{ target: 'api', targetKind: 'node', text: 'Writes block the request path', severity: 'warning' }]);
-    expect(sb.scenes[2].callouts).toEqual([{ target: 'backend', targetKind: 'group', text: 'Writes leave the request path', severity: 'change' }]);
+    expect(sb.scenes[0].callouts).toEqual([{ target: 'api', targetKind: 'node', text: 'Writes block the request path', severity: 'warning', cue: null }]);
+    expect(sb.scenes[2].callouts).toEqual([{ target: 'backend', targetKind: 'group', text: 'Writes leave the request path', severity: 'change', cue: null }]);
     const sb2 = storyboard(mutate(['  - { target: api, text: "Writes block the request path", severity: warning }', '  - { target: api-store, text: "Sync write" }']));
-    expect(sb2.scenes[0].callouts).toEqual([{ target: 'api-store', targetKind: 'flow', text: 'Sync write', severity: 'info' }]);
+    expect(sb2.scenes[0].callouts).toEqual([{ target: 'api-store', targetKind: 'flow', text: 'Sync write', severity: 'info', cue: null }]);
   });
 
   it('allows a group callout when only some members are absent', () => {

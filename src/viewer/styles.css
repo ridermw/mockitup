@@ -229,7 +229,8 @@ code {
   border-radius: 3px;
   color: var(--ink2);
 }
-.tool[aria-pressed='true'] {
+.tool[aria-pressed='true'],
+.ctl[aria-pressed='true'] {
   background: var(--ink);
   color: var(--panel);
   border-color: var(--ink);
@@ -390,6 +391,19 @@ code {
 }
 .callout.sev-change {
   border-color: var(--planned);
+}
+.callout.cue-active {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+  font-weight: 600;
+}
+.leader.cue-active {
+  stroke-width: 2.5;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .callout {
+    transition: outline-color 160ms ease-out;
+  }
 }
 
 .scene-chip {
@@ -568,6 +582,17 @@ code {
 }
 .captions p {
   margin: 0;
+}
+.cue-chip {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  background: var(--panel);
 }
 .app[data-mode='playback'] .legend {
   display: none;

@@ -14,7 +14,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const shotsDir = args.includes('--shots') ? path.resolve(args[args.indexOf('--shots') + 1]) : null;
 const skipBuild = args.includes('--skip-build');
-const EXAMPLES = ['disk-cleanup-cli', 'hammer-drafting', 'hammer-couriers', 'hammer-specimen', 'hammer-dsl'];
+const EXAMPLES = ['disk-cleanup-cli', 'hammer-drafting', 'hammer-couriers', 'hammer-specimen', 'hammer-dsl', 'pocket-arcade-decompile'];
 const DESKTOP = { width: 1280, height: 800 };
 const MOBILE = { width: 390, height: 844 };
 // Software WebGL in headless Chromium logs GPU stall notices. These are driver notes, not app errors.
@@ -585,6 +585,69 @@ for (const v of V2) {
   check('tooltip: no em dash in rendered text', !(await textHasEmDash(page)));
   check('lexicon: zero console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await shot(page, 'v3-hammer-dsl-tooltip.png');
+  await context.close();
+}
+
+// 6f. Narrated walkthrough: Narration toggle, voice engine fallback, cue-linked callouts (pocket-arcade-decompile).
+{
+  const { page, context, errors } = await open('pocket-arcade-decompile', 'scene=4&mode=playback');
+  const st = await state(page);
+  check('narration: plan world is cyanotype-blueprint with couriers', st.world === 'cyanotype-blueprint' && st.style === 'anthropomorphic', `${st.world} / ${st.style}`);
+  check('narration: playback opens scene 4 exploded', st.mode === 'playback' && (await snap(page)).explode > 0.5);
+  check('narration: Narration button is visible in playback', await page.isVisible('#btn-narration'));
+  check('narration: Narration is on by default', (await page.getAttribute('#btn-narration', 'aria-pressed')) === 'true');
+  await page.waitForTimeout(1200);
+  const n0 = await page.evaluate(() => window.__mockitup.narration);
+  check('narration: voice engine is speech or the silent fallback', n0.enabled && ['speech', 'silent'].includes(n0.engine), JSON.stringify(n0));
+  await page.click('#btn-narration');
+  const n1 = await page.evaluate(() => window.__mockitup.narration);
+  check('narration: toggle turns the voice off', !n1.enabled && n1.engine === 'silent' && /narration=0/.test(await page.evaluate(() => location.hash)));
+  await page.click('#btn-narration');
+  check('narration: toggle turns the voice on again', (await page.evaluate(() => window.__mockitup.narration)).enabled);
+  await page.selectOption('#speed', '2');
+  const reached = await page
+    .waitForFunction(() => window.__mockitup.narration.activeCue === 'loop', null, { timeout: 30000, polling: 100 })
+    .then(() => true)
+    .catch(() => false);
+  check('narration: playback reaches the "loop" cue', reached, JSON.stringify(await page.evaluate(() => window.__mockitup.narration)));
+  await page.evaluate(() => window.__mockitup.setPlaying(false));
+  await page.selectOption('#speed', '1');
+  await page.waitForTimeout(500);
+  const boxes = await page.evaluate(() => window.__mockitup.cueBoxes());
+  check('narration: the cue-linked callout is highlighted', boxes.length === 1 && boxes[0].cue === 'loop' && boxes[0].target === 'emulator', JSON.stringify(boxes));
+  const chip = (await page.textContent('#captions .cue-chip'))?.trim();
+  check('narration: captions show the active cue chip', chip === 'cue: loop', chip);
+  const cap = (await page.textContent('#captions p'))?.trim() ?? '';
+  check('narration: captions hide the mark syntax', cap.length > 0 && !cap.includes('<mark') && !cap.includes('mark:'), cap.slice(0, 60));
+  check('narration: User View stays visible while exploded', await page.isVisible('#user-view'));
+  const uv = (await page.textContent('#user-view')) ?? '';
+  check('narration: User View shows the scene surface', /binjgb\.wasm/.test(uv), uv.slice(0, 60));
+  check('narration: zero horizontal overflow', (await overflow(page)) <= 0);
+  const c = await contrast(page);
+  check('narration: WCAG AA text contrast', c.bad.length === 0, `${c.checked} checked; ${c.bad.slice(0, 3).join('; ')}`);
+  check('narration: no em dash in rendered text', !(await textHasEmDash(page)));
+  check('narration: zero console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await shot(page, 'v3-pocket-arcade-cyanotype-exploded.png');
+  await page.keyboard.press('Escape');
+  check('narration: Escape leaves playback and clears the cue highlight', (await state(page)).mode === 'presenter' && (await page.evaluate(() => window.__mockitup.cueBoxes())).length === 0);
+  await context.close();
+}
+{
+  const { page, context, errors } = await open('pocket-arcade-decompile', 'scene=2&mode=playback', MOBILE, { isMobile: true, hasTouch: true });
+  check('narration mobile: zero horizontal overflow', (await overflow(page)) <= 0);
+  const small = await page.evaluate(() =>
+    [...document.querySelectorAll('.controls button, .controls select, .controls input')]
+      .filter((b) => {
+        const r = b.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && getComputedStyle(b).visibility === 'visible' && !b.closest('[hidden]') && !b.closest('.sr');
+      })
+      .map((b) => ({ id: b.id || b.className, w: b.getBoundingClientRect().width, h: b.getBoundingClientRect().height }))
+      .filter((r) => r.w < 44 || r.h < 44),
+  );
+  check('narration mobile: playback controls are at least 44px', small.length === 0, JSON.stringify(small.slice(0, 4)));
+  await page.tap('#btn-narration');
+  check('narration mobile: tap toggles Narration', (await page.evaluate(() => window.__mockitup.narration)).enabled === false);
+  check('narration mobile: zero console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
   await context.close();
 }
 

@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import { layoutNodes } from './layout.js';
 import { desugar, findDslBlock } from '../dsl/parse.js';
 import { countWords, extractBlocks, parseMarkdown, stripInlineMarkdown, toBullets, toParagraphs, bulletText } from './markdown.js';
+import { cueRatio, extractCues, type RawCue } from './cues.js';
 import type { FencedBlock, Section, SourceLine } from './markdown.js';
 import {
   afterSchema,
@@ -65,6 +66,7 @@ interface ParsedScene {
   blockLine: number;
   blockContent: string;
   script: string[];
+  rawCues: RawCue[];
 }
 
 /**
@@ -283,7 +285,17 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
       const title = hm[2].trim();
       const label = `Scene ${number}`;
       const { blocks, prose } = extractBlocks(sub.body);
-      const script = toParagraphs(prose);
+      const ex = extractCues(toParagraphs(prose));
+      const script = ex.script;
+      const markLine = (needle: string) => prose.find((l) => l.text.includes(needle))?.line ?? sub.line;
+      for (const bad of ex.malformed) {
+        err('E_CUE_SYNTAX', `${label}: "${bad}" is not a valid voiceover mark. Use <mark:cue-name/> with letters, digits, ".", "_", or "-" in the name.`, markLine(bad), 'Sequence');
+      }
+      const seenCues = new Set<string>();
+      for (const c of ex.cues) {
+        if (seenCues.has(c.name)) err('E_CUE_DUPLICATE', `${label}: voiceover mark "${c.name}" is used more than once. Give each mark a unique name in the scene.`, markLine(`<mark:${c.name}`), 'Sequence');
+        seenCues.add(c.name);
+      }
       if (script.length === 0) err('E_SCENE_SCRIPT_EMPTY', `${label} "${title}" has no narrative script. Write the spoken script as prose below the mockitup-scene block.`, sub.line, 'Sequence');
       const sb = blocks.filter((b) => b.lang === 'yaml' && b.tag === 'mockitup-scene');
       if (sb.length === 0) {
@@ -308,7 +320,7 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
         allScenesValid = false;
         continue;
       }
-      parsedScenes.push({ input: r.data, title, number, line: sub.line, blockLine: sb[0].line + 1, blockContent: sb[0].content, script });
+      parsedScenes.push({ input: r.data, title, number, line: sub.line, blockLine: sb[0].line + 1, blockContent: sb[0].content, script, rawCues: ex.cues });
     }
 
     if (sceneCount < 2) {
@@ -385,18 +397,22 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
       }
 
       const callouts: Callout[] = [];
+      const cueNames = new Set(ps.rawCues.map((c) => c.name));
       for (const c of s.callouts) {
         const line = at(c.target);
+        if (c.cue !== undefined && !cueNames.has(c.cue)) {
+          err('E_CUE_UNKNOWN', `${label}: callout on "${c.target}" links to cue "${c.cue}", but the narration has no <mark:${c.cue}/>.`, at(c.cue), 'Sequence');
+        }
         if (nodeIds.has(c.target)) {
           if (nodes[c.target] === 'absent') err('E_CALLOUT_ABSENT', `${label}: callout targets node "${c.target}", which is absent in this scene.`, line, 'Sequence');
-          callouts.push({ target: c.target, targetKind: 'node', text: c.text, severity: c.severity });
+          callouts.push({ target: c.target, targetKind: 'node', text: c.text, severity: c.severity, cue: c.cue ?? null });
         } else if (flowIds.has(c.target)) {
           if (flows[c.target] === 'hidden') err('E_CALLOUT_ABSENT', `${label}: callout targets flow "${c.target}", which is hidden in this scene.`, line, 'Sequence');
-          callouts.push({ target: c.target, targetKind: 'flow', text: c.text, severity: c.severity });
+          callouts.push({ target: c.target, targetKind: 'flow', text: c.text, severity: c.severity, cue: c.cue ?? null });
         } else if (groupIds.has(c.target)) {
           const g = groupById.get(c.target)!;
           if (g.members.every((m) => nodes[m] === 'absent' || !nodeById.has(m))) err('E_CALLOUT_ABSENT', `${label}: callout targets group "${c.target}", whose members are all absent in this scene.`, line, 'Sequence');
-          callouts.push({ target: c.target, targetKind: 'group', text: c.text, severity: c.severity });
+          callouts.push({ target: c.target, targetKind: 'group', text: c.text, severity: c.severity, cue: c.cue ?? null });
         } else {
           err('E_UNKNOWN_REF', `${label}: callout targets unknown id "${c.target}".`, line, 'Sequence');
         }
@@ -455,6 +471,7 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
         view: { explode: s.view?.explode ?? null, xray: s.view?.xray ?? null, style: s.view?.style ?? null },
         deltas,
         script: ps.script,
+        cues: ps.rawCues.map((c) => ({ name: c.name, wordOffset: c.wordOffset, ratio: cueRatio(c.wordOffset, wordCount) })),
         captions: ps.script.map(stripInlineMarkdown).filter(Boolean),
         wordCount,
       });

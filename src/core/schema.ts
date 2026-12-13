@@ -113,6 +113,10 @@ export const sceneSchema = z.strictObject({
         target: z.string({ error: 'must be a node, flow, or group id' }),
         text,
         severity: enumOf(SEVERITIES).optional().default('info'),
+        cue: z
+          .string({ error: 'must be a cue name' })
+          .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/, { error: 'must match a <mark:name/> in the narration (letters, digits, ".", "_", "-")' })
+          .optional(),
       }),
     )
     .optional()

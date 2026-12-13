@@ -81,6 +81,16 @@ export interface Callout {
   targetKind: 'node' | 'flow' | 'group';
   text: string;
   severity: CalloutSeverity;
+  /** Voiceover cue that highlights this callout during narrated playback. */
+  cue: string | null;
+}
+
+export interface Cue {
+  name: string;
+  /** Spoken words before the mark. */
+  wordOffset: number;
+  /** wordOffset divided by the scene word count (0 to 1). */
+  ratio: number;
 }
 
 export interface StateDelta {
@@ -123,6 +133,8 @@ export interface Scene {
   view: SceneView;
   deltas: StateDelta[];
   script: string[];
+  /** Voiceover bookmarks from `<mark:name/>` in the narration, in spoken order. */
+  cues: Cue[];
   captions: string[];
   wordCount: number;
 }

@@ -923,6 +923,20 @@ export class World {
 
   // ---------------- callouts ----------------
 
+  private activeCue: string | null = null;
+
+  /** Highlights the callouts linked to a narration cue (by `cue` or by target id). Null clears the highlight. */
+  setActiveCue(name: string | null) {
+    if (name === this.activeCue) return;
+    this.activeCue = name;
+    for (const c of this.calloutEls) {
+      const on = !!name && (c.callout.cue === name || c.callout.target === name);
+      c.box.classList.toggle('cue-active', on);
+      c.line.classList.toggle('cue-active', on);
+      c.dot.classList.toggle('cue-active', on);
+    }
+  }
+
   private buildCallouts() {
     for (const c of this.calloutEls) {
       c.box.remove();
@@ -935,6 +949,8 @@ export class World {
       box.className = `callout sev-${callout.severity}`;
       box.innerHTML = `<span class="callout-text">${escapeHtml(callout.text)}</span>`;
       box.dataset.target = callout.target;
+      if (callout.cue) box.dataset.cue = callout.cue;
+      if (this.activeCue && (callout.cue === this.activeCue || callout.target === this.activeCue)) box.classList.add('cue-active');
       this.labelLayer.append(box);
       const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
       line.setAttribute('class', `leader sev-${callout.severity}`);

@@ -78,9 +78,9 @@ mockitup export my-plan.md --format all --out dist-media   # write every export 
 |---|---|
 | `web` | The interactive Three.js site. Same output as `build`. |
 | `script` | `script.md` and `script.json`: a presenter cue sheet with timings, callouts, metrics, and the spoken script. |
-| `audio-manifest` | `audio-manifest.json`: per-scene SSML, timing, and target audio filenames for any text-to-speech engine. |
+| `audio-manifest` | `audio-manifest.json`: per-scene SSML with `<mark name="..."/>` cue tags, cue times, timing, and target audio filenames for any text-to-speech engine. Also writes `captions.vtt` (WebVTT). |
 | `slides` | `deck.pptx`: one slide per scene with phase badges, claim stamps, callouts, metrics, a constraints slide, and speaker notes. |
-| `video` | `video-plan.json`, `frames.txt`, and `assemble.sh`. Add `--render-frames` to capture one PNG per scene with Playwright. `assemble.sh` needs `ffmpeg` only when you run it. |
+| `video` | `video-plan.json` (with cue times), `frames.txt`, `captions.vtt`, and `assemble.sh`. Add `--render-frames` to capture one PNG per scene with Playwright. `assemble.sh` needs `ffmpeg` only when you run it. |
 
 If a `frames/` folder exists in the slides output folder, `deck.pptx` embeds those frames.
 
@@ -89,6 +89,7 @@ If a `frames/` folder exists in the slides output folder, `deck.pptx` embeds tho
 | Plan | Description |
 |---|---|
 | [`examples/hammer-dsl/plan.md`](examples/hammer-dsl/plan.md) | The `hammer-drafting` plan in the ```` ```mockitup ```` lexicon: 325 lines instead of 739, with per-scene tooltips and `animate` camera beats. |
+| [`examples/pocket-arcade-decompile/plan.md`](examples/pocket-arcade-decompile/plan.md) | "Pocket Arcade, Decompiled": the Pocket Arcade site as an exploded cyanotype handheld (display, controls, mainboard with the `binjgb.wasm` emulator, power cell). Six scenes with `<mark:cue/>` voiceover marks and a pinned live console User View. |
 | [`examples/disk-cleanup-cli/plan.md`](examples/disk-cleanup-cli/plan.md) | Starter coding-session plan: a planned CLI that scans a disk, shows a dry-run report, and moves files to quarantine after confirmation. |
 | [`examples/hammer-drafting/plan.md`](examples/hammer-drafting/plan.md) | "The Bitter Lesson Architecture": the 1-tool inner loop and evidence-gated outer loop of `ridermw/hammer`, in the Drafting style. |
 | [`examples/hammer-couriers/plan.md`](examples/hammer-couriers/plan.md) | "Follow One Command": couriers trace one command through `ridermw/hammer`, from task intake to the adoption gate. |
@@ -123,6 +124,8 @@ mockitup dev examples/disk-cleanup-cli/plan.md
 
 - **Presenter mode** shows the script panel, the baseline metrics, and the constraints.
 - **Playback mode** shows captions and advances when the scene audio ends, or after `duration_sec`. It has a timeline scrubber and mute and volume controls.
+- **Narration** (Playback mode) reads the walkthrough from start to finish. It plays the scene audio file when the plan has one. Otherwise it uses the browser voice (`speechSynthesis`). When the browser has no voice, playback continues on the scene timer with captions only. Add `narration=0` to the URL hash to start with the voice off.
+- **Cue marks:** a `<mark:name/>` tag in the spoken script marks a point in the narration. When narration reaches the mark, the viewer highlights the linked callout and the caption shows a `cue: name` chip. See [`docs/LEXICON.md`](docs/LEXICON.md#cue-marks).
 - The speed selector sets `0.5x`, `1x`, or `2x`. Pause freezes the simulation.
 - The **User View** card shows what the end user sees in the current scene: the exact command, terminal output, file content, or UI text. It stays visible when you explode the layers.
 - The **Baseline** strip starts collapsed as a summary chip. Expand it to see each `## Before` metric.

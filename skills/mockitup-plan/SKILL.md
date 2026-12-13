@@ -67,12 +67,12 @@ scene <id> "Title"
   phase before|transition|after
   claim observed|planned|verified
   camera focus a, b          animate explode, xray        state a=active b=added
-  flow a->b active           callout a "Short text" change
+  flow a->b active           callout a "Short text" change cue write
   tooltip a "Scene-specific detail"
   surface terminal "Title"
     | $ exact command
   say:
-    Spoken script, 120 words or fewer.
+    Spoken script, 120 words or fewer. <mark:write/>A cue mark starts here.
 ```
 
 1. **Layers.** Use two to four layers. In the lexicon, declare them top to bottom. In YAML, order them bottom to top (`order: 0` is the bottom). Examples: interface, services, data.
@@ -87,7 +87,8 @@ scene <id> "Title"
 10. **After.** Write the `mockitup-after` block. Its `status` must match the `claim_status` of every `after` scene. List concrete checks in `verification_criteria`: a command, an input, and an expected result.
 11. **Constraints.** Write one bullet for each risk, assumption, trade-off, and unknown.
 12. **Tooltips and camera beats.** Optional. Use `tooltip <node> "text"` to add a scene-specific detail to a node tooltip. Use `animate explode`, `xray`, or `couriers` to open a scene with a cutaway. The presenter can still change the view.
-13. **Design language.** Optional. Set `design_language` in the frontmatter to pick the visual world. See "Design language" below.
+13. **Cue marks.** Optional. Put `<mark:name/>` in the script before the word where a visual beat starts. Link a callout to it with `cue name` (YAML: `cue: name`), or name the mark after the callout target id. In Playback mode, Narration highlights the callout when the voice reaches the mark. Captions and the script do not show the mark. The `audio-manifest` export writes it as an SSML `<mark name="name"/>` tag.
+14. **Design language.** Optional. Set `design_language` in the frontmatter to pick the visual world. See "Design language" below.
 
 ### Step 4: Validate and fix
 
@@ -255,7 +256,7 @@ camera: { preset: overview, focus_nodes: [node-id] }   # preset: overview (defau
 node_states: { node-id: active }     # absent | normal | active | bottleneck | added | removed | muted
 flow_states: { flow-id: active }     # hidden | idle | active | bottleneck | blocked
 callouts:
-  - { target: node-or-flow-or-group-id, text: "Short label", severity: info }   # info (default) | warning | change
+  - { target: node-or-flow-or-group-id, text: "Short label", severity: info, cue: mark-name }   # severity: info (default) | warning | change; cue: optional
 metrics:
   - { label: "...", value: "[UNMEASURED]", status: unmeasured }
 user_surface:                        # optional
@@ -322,6 +323,9 @@ A bullet list. Each bullet is one risk, assumption, trade-off, or unknown.
 | `E_SCENE_PHASE_MISSING_AFTER` | No `after` scene. | Add a `phase: after` scene last. |
 | `E_SCENE_PHASE_ORDER` | Phases are out of order. | Order scenes as before, then transition, then after. |
 | `E_CALLOUT_ABSENT` | A callout or tooltip targets an absent node, a hidden flow, or a group with no visible members. | Target a visible item, or make the target visible in that scene. |
+| `E_CUE_SYNTAX` | A `<mark` tag in the script does not match `<mark:name/>`. | Use `<mark:name/>`. A name starts with a letter or digit and contains only letters, digits, `_`, `.`, and `-`. |
+| `E_CUE_DUPLICATE` | Two marks in one scene have the same name. | Rename one mark. |
+| `E_CUE_UNKNOWN` | A callout `cue` names a mark that is not in the scene script. | Add the mark or remove the `cue`. |
 | `E_DSL_SYNTAX` | A lexicon line does not match the grammar, or the block has no closing fence. | Read the message. It names the expected token. Check `docs/LEXICON.md`. |
 | `E_DSL_DUPLICATE` | The file has more than one ```` ```mockitup ```` block. | Keep one block per plan. |
 | `E_AFTER_MISSING` | `## After` has no `mockitup-after` block. | Add the block. |

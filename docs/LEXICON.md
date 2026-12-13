@@ -109,14 +109,14 @@ scene <id> "Title"
   state <node>=<state> <node>=<state> ...
   flow <from>-><to> <state>
   flow <flowId> <state>
-  callout <target> "Text" [info|warning|change]
+  callout <target> "Text" [info|warning|change] [cue <name>]
   tooltip <node> "Text for this scene"
   metric "Label" = <value> ["unit"] (<status>[, source: "..."])
   surface terminal|output|ui "Title"
     | first line the user sees
     | second line
   say:
-    Spoken narration. A blank line starts a new paragraph.
+    Spoken narration. <mark:cue-name/>A blank line starts a new paragraph.
 ```
 
 Scene statements:
@@ -128,6 +128,30 @@ Scene statements:
 - `animate` sets the camera beats for the scene. `explode` and `assemble` set the layer spacing. `xray` and `solid` set the fill opacity. `couriers` and `drafting` set the visual style. The viewer applies these when the scene opens. The presenter can still change them with `E`, `X`, and `V`.
 - `surface` pins the end-user view (12 lines or fewer). It stays visible when the layers explode.
 - `say:` is the spoken script. Keep it at 120 words or fewer per scene. A single-line form is also valid: `say "Text."`.
+
+## Cue marks
+
+A cue mark is a named point in the spoken script. The syntax follows the `manim-voiceover` bookmark style:
+
+```text
+  callout emulator "ROM in, frames out" info cue loop
+  say:
+    <mark:loop/>The emulator reads the ROM and makes frames.
+```
+
+- Write `<mark:name/>` before the word where the cue starts. A name starts with a letter or a digit. It can contain letters, digits, `_`, `.`, and `-`.
+- The compiler removes each mark from the captions and the script. It stores `cues[]` on the scene in `storyboard.json`. Each cue has `name`, `wordOffset` (the index of the next word), and `ratio` (`wordOffset` divided by the scene word count).
+- A callout links to a cue when its `cue` option is the cue name, or when its target id is the cue name. In Playback mode, the viewer highlights the linked callout when narration reaches the cue.
+- YAML plans use the same marks in the scene prose and `cue: name` on a callout.
+- The `audio-manifest` export writes `<mark name="name"/>` into the SSML and gives each cue a time in seconds (`atSec`).
+
+Cue errors:
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `E_CUE_SYNTAX` | A `<mark` tag does not match `<mark:name/>`. | Use `<mark:name/>` with a valid name. |
+| `E_CUE_DUPLICATE` | Two marks in one scene have the same name. | Give each mark in a scene a different name. |
+| `E_CUE_UNKNOWN` | A callout `cue` has no matching mark in the scene. | Add the mark to `say:` or remove the `cue` option. |
 
 ## Truthfulness rules
 
@@ -145,11 +169,13 @@ See the error table in `skills/mockitup-plan/SKILL.md` for each code and its fix
 ```bash
 mockitup export plan.md --format web            --out dist/web     # interactive Three.js site
 mockitup export plan.md --format script         --out dist/script  # script.md + script.json cue sheet
-mockitup export plan.md --format audio-manifest --out dist/audio   # SSML voiceover manifest
+mockitup export plan.md --format audio-manifest --out dist/audio   # SSML voiceover manifest + captions.vtt
 mockitup export plan.md --format slides         --out dist/slides  # deck.pptx with speaker notes
 mockitup export plan.md --format video          --out dist/video --render-frames  # frames + assemble.sh
 mockitup export plan.md --format all            --out dist/all     # each target in its own folder
 ```
+
+The `audio-manifest` and `video` targets also write `captions.vtt`, a WebVTT caption file. Each caption cue is one sentence. The time of each sentence is a share of the scene duration by its word count.
 
 `--render-frames` requires Playwright and Chromium. `assemble.sh` requires `ffmpeg` at run time only.
 

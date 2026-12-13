@@ -2,7 +2,7 @@ import { chmodSync, copyFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { Storyboard } from '../core/index.js';
 import { FRAME_HEIGHT, FRAME_WIDTH, renderFrames } from './frames.js';
-import { frameName, timeline, totalSec, writeOut } from './shared.js';
+import { captionsVtt, frameName, timeline, totalSec, writeOut } from './shared.js';
 import type { Exporter } from './types.js';
 
 export const VIDEO_FPS = 30;
@@ -26,6 +26,7 @@ export function videoPlan(sb: Storyboard) {
       frame: `frames/${frameName(s)}`,
       caption: s.captions.join(' '),
       captions: s.captions,
+      cues: s.cues.map((c) => ({ name: c.name, atSec: Math.round((startSec + c.ratio * s.durationSec) * 100) / 100 })),
       audio: s.audio?.exists ? s.audio.src : null,
     })),
   };
@@ -111,12 +112,13 @@ export function assembleScript(sb: Storyboard): string {
 
 export const videoExporter: Exporter = {
   name: 'video',
-  description: 'Video timeline (video-plan.json), ffmpeg concat list, and assemble.sh; --render-frames captures scene PNGs',
+  description: 'Video timeline (video-plan.json), ffmpeg concat list, captions.vtt, and assemble.sh; --render-frames captures scene PNGs',
   async run(ctx) {
     const sb = ctx.storyboard;
     const files: string[] = [];
     writeOut(ctx.outDir, files, 'video-plan.json', JSON.stringify(videoPlan(sb), null, 2) + '\n');
     writeOut(ctx.outDir, files, 'frames.txt', framesList(sb));
+    writeOut(ctx.outDir, files, 'captions.vtt', captionsVtt(sb));
     const hasAudio = sb.scenes.some((s) => s.audio?.exists);
     if (hasAudio) {
       writeOut(ctx.outDir, files, 'audio.txt', audioList(sb));
