@@ -1153,6 +1153,13 @@ function loadStoryboard(next: Storyboard, keepScene: boolean) {
   if (first) state.style = (hash.get('style') as VisualStyle) === 'anthropomorphic' ? 'anthropomorphic' : (hash.get('style') as VisualStyle) === 'drafting' ? 'drafting' : sb.meta.visualStyle;
   const fromHash = Number(hash.get('scene'));
   state.scene = keepScene ? Math.min(state.scene, sb.scenes.length - 1) : Number.isFinite(fromHash) && fromHash >= 1 ? Math.min(fromHash - 1, sb.scenes.length - 1) : 0;
+  if (first) {
+    // The opening scene's authored view hints apply unless the URL hash sets the same key.
+    const v = sb.scenes[state.scene]?.view;
+    if (v?.explode != null && !hash.has('explode')) state.explode = v.explode;
+    if (v?.xray != null && !hash.has('xray')) state.xray = v.xray;
+    if (v?.style != null && !hash.has('style')) state.style = v.style;
+  }
   renderStatic();
   renderControls();
   renderScene();
@@ -1267,6 +1274,7 @@ window.__mockitup = {
     return world?.pickNode(sr.left + x, sr.top + y) ?? null;
   },
   nodeScreen: (id: string) => world?.nodeScreen(id) ?? null,
+  partScreen: (id: string) => world?.partScreenCenter(id) ?? null,
   overlayBoxes: () => {
     const sr = el.stage.getBoundingClientRect();
     const pick = (sel: string) =>

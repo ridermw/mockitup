@@ -536,7 +536,7 @@ for (const v of V2) {
 {
   const { page, context, errors } = await open('hammer-dsl', 'scene=4');
   await page.waitForTimeout(800);
-  check('lexicon: animate explode opens scene 4 exploded', (await snap(page)).explode > 0.5);
+  check('lexicon: animate explode opens scene 4 exploded', await page.waitForFunction(() => window.__mockitup.snapshot().explode > 2.05, null, { timeout: 8000 }).then(() => true).catch(() => false));
   // Hover: find a pixel on the shell-tool node body, then move the real mouse there.
   const hit = await page.evaluate(() => {
     const h = window.__mockitup;
@@ -588,12 +588,117 @@ for (const v of V2) {
   await context.close();
 }
 
-// 6f. Narrated walkthrough: Narration toggle, voice engine fallback, cue-linked callouts (pocket-arcade-decompile).
+// 6f. Assembly stage: Pocket Arcade reproduction, live screen, part actions, Z explode, narration.
+const zOf = async (page, id) => (await snap(page)).parts?.[id]?.[2];
+const screenSig = (page) => page.evaluate(() => {
+  const l = window.__mockitup.liveScreen();
+  return l && { cartridge: l.cartridge, preset: l.preset, actions: l.actions, lastAction: l.lastAction, frame: l.frame, colors: l.distinctColors, ship: l.ship };
+});
+{
+  const { page, context, errors } = await open('pocket-arcade-decompile', 'scene=1');
+  await page.waitForTimeout(1500);
+  const st = await state(page);
+  check('assembly: plan world is cyanotype-blueprint with drafting style', st.world === 'cyanotype-blueprint' && st.style === 'drafting', `${st.world} / ${st.style}`);
+  check('assembly: viewer runs the assembly stage', await page.evaluate(() => window.__mockitup.isAssembly));
+  const s0 = await screenSig(page);
+  check('assembly: live screen renders non-blank frames', s0 && s0.colors > 2 && s0.preset === 'space-arcade', JSON.stringify(s0));
+  await page.waitForTimeout(600);
+  const s0b = await screenSig(page);
+  check('assembly: live screen advances while playing', s0b.frame > s0.frame, `${s0.frame} -> ${s0b.frame}`);
+  check('assembly: action bar is visible', await page.isVisible('#action-bar'));
+  await shot(page, 'v4-pocket-arcade-assembled-hero.png');
+
+  // Z explode: front parts move forward, back parts move back.
+  const before = { shell: await zOf(page, 'chassis'), bezel: await zOf(page, 'bezel'), cart: await zOf(page, 'cart'), battery: await zOf(page, 'battery') };
+  await page.keyboard.press('e');
+  await page.waitForTimeout(1600);
+  const after = { shell: await zOf(page, 'chassis'), bezel: await zOf(page, 'bezel'), cart: await zOf(page, 'cart'), battery: await zOf(page, 'battery') };
+  check('assembly: E moves front parts forward along Z', after.bezel > before.bezel + 0.3, `${before.bezel} -> ${after.bezel}`);
+  check('assembly: E moves back parts backward along Z', after.cart < before.cart - 0.3 && after.battery < before.battery - 0.3, JSON.stringify({ before, after }));
+  const s1 = await screenSig(page);
+  check('assembly: live screen keeps rendering when exploded', s1.colors > 2 && s1.frame > s0b.frame);
+  await page.keyboard.press('e');
+  await page.waitForTimeout(1200);
+
+  // Real pointer click on the 3D A button.
+  const a = await page.evaluate(() => window.__mockitup.partScreen('btn-a'));
+  const sr = await page.evaluate(() => {
+    const r = document.getElementById('stage').getBoundingClientRect();
+    return { left: r.left, top: r.top };
+  });
+  check('assembly: A button part projects into the stage', !!a, JSON.stringify(a));
+  if (a) {
+    const pre = await screenSig(page);
+    await page.mouse.click(sr.left + a.x, sr.top + a.y);
+    await page.waitForTimeout(250);
+    const post = await screenSig(page);
+    check('assembly: clicking the 3D A button triggers the live screen', post.actions > pre.actions && post.lastAction === 'btn:a', JSON.stringify({ pre: pre.actions, post: post.actions, last: post.lastAction }));
+  }
+  const preK = await screenSig(page);
+  await page.keyboard.press('j');
+  await page.waitForTimeout(250);
+  const postK = await screenSig(page);
+  check('assembly: J key steers the ship', postK.lastAction === 'dpad:left' && postK.actions > preK.actions, JSON.stringify(postK));
+
+  // Cartridge swap from the action bar.
+  await page.click('#action-bar .ab-cart[data-cart="1"]');
+  await page.waitForTimeout(300);
+  const sc = await screenSig(page);
+  check('assembly: cartridge bar swaps the live screen', sc.cartridge === 1 && sc.preset !== 'space-arcade', JSON.stringify(sc));
+  check('assembly: cartridge button shows the pressed state', (await page.getAttribute('#action-bar .ab-cart[data-cart="1"]', 'aria-pressed')) === 'true');
+
+  for (const w of ['paper-drafting', 'cyanotype-blueprint', 'studio-slate']) {
+    for (const t of ['light', 'dark']) {
+      await page.evaluate(([w, t]) => {
+        window.__mockitup.setWorld(w);
+        window.__mockitup.setTheme(t);
+      }, [w, t]);
+      await page.waitForTimeout(400);
+      const c = await contrast(page);
+      check(`assembly ${w} ${t}: WCAG AA text contrast`, c.bad.length === 0, `${c.checked} checked; ${c.bad.slice(0, 3).join('; ')}`);
+      check(`assembly ${w} ${t}: zero horizontal overflow`, (await overflow(page)) <= 0);
+    }
+  }
+  check('assembly: no em dash in rendered text', !(await textHasEmDash(page)));
+  check('assembly: zero console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+{
+  const { page, context, errors } = await open('pocket-arcade-decompile', 'scene=4');
+  const opened = await page
+    .waitForFunction(() => window.__mockitup.snapshot().explode > 2.05, null, { timeout: 8000 })
+    .then(() => true)
+    .catch(() => false);
+  await page.waitForTimeout(1500);
+  check('assembly: scene 4 opens fully exploded', opened, String((await snap(page)).explode));
+  check('assembly: scene 4 camera is the cutaway preset', (await page.evaluate(() => window.__mockitup.storyboard.scenes[3].camera.preset)) === 'cutaway');
+  const s = await screenSig(page);
+  check('assembly: scene 4 live screen is non-blank', s.colors > 2);
+  const probs = await overlayProblems(page);
+  check('assembly: scene 4 zero label collisions', probs.length === 0, probs.slice(0, 3).join('; '));
+  check('assembly: scene 4 zero console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await shot(page, 'v4-pocket-arcade-exploded-blueprint.png');
+  await context.close();
+}
+{
+  const { page, context, errors } = await open('pocket-arcade-decompile', 'scene=6&world=paper-drafting');
+  await page.waitForTimeout(1200);
+  await page.click('#action-bar .ab-cart[data-cart="2"]');
+  await page.waitForTimeout(1200);
+  const st = await state(page);
+  const s = await screenSig(page);
+  check('assembly paper: world is paper-drafting', st.world === 'paper-drafting');
+  check('assembly paper: swapped cartridge renders', s.cartridge === 2 && s.colors > 2, JSON.stringify(s));
+  const c = await contrast(page);
+  check('assembly paper: WCAG AA text contrast', c.bad.length === 0, `${c.checked} checked; ${c.bad.slice(0, 3).join('; ')}`);
+  check('assembly paper: zero console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await shot(page, 'v4-pocket-arcade-paper-edition.png');
+  await context.close();
+}
 {
   const { page, context, errors } = await open('pocket-arcade-decompile', 'scene=4&mode=playback');
   const st = await state(page);
-  check('narration: plan world is cyanotype-blueprint with couriers', st.world === 'cyanotype-blueprint' && st.style === 'anthropomorphic', `${st.world} / ${st.style}`);
-  check('narration: playback opens scene 4 exploded', st.mode === 'playback' && (await snap(page)).explode > 0.5);
+  check('narration: playback opens scene 4 exploded', st.mode === 'playback' && (await page.waitForFunction(() => window.__mockitup.snapshot().explode > 2.05, null, { timeout: 8000 }).then(() => true).catch(() => false)));
   check('narration: Narration button is visible in playback', await page.isVisible('#btn-narration'));
   check('narration: Narration is on by default', (await page.getAttribute('#btn-narration', 'aria-pressed')) === 'true');
   await page.waitForTimeout(1200);
@@ -606,37 +711,32 @@ for (const v of V2) {
   check('narration: toggle turns the voice on again', (await page.evaluate(() => window.__mockitup.narration)).enabled);
   await page.selectOption('#speed', '2');
   const reached = await page
-    .waitForFunction(() => window.__mockitup.narration.activeCue === 'loop', null, { timeout: 30000, polling: 100 })
+    .waitForFunction(() => window.__mockitup.narration.activeCue === 'chip', null, { timeout: 30000, polling: 100 })
     .then(() => true)
     .catch(() => false);
-  check('narration: playback reaches the "loop" cue', reached, JSON.stringify(await page.evaluate(() => window.__mockitup.narration)));
+  check('narration: playback reaches the "chip" cue', reached, JSON.stringify(await page.evaluate(() => window.__mockitup.narration)));
   await page.evaluate(() => window.__mockitup.setPlaying(false));
   await page.selectOption('#speed', '1');
   await page.waitForTimeout(500);
   const boxes = await page.evaluate(() => window.__mockitup.cueBoxes());
-  check('narration: the cue-linked callout is highlighted', boxes.length === 1 && boxes[0].cue === 'loop' && boxes[0].target === 'emulator', JSON.stringify(boxes));
+  check('narration: the cue-linked callout is highlighted', boxes.length === 1 && boxes[0].cue === 'chip' && boxes[0].target === 'soc', JSON.stringify(boxes));
   const chip = (await page.textContent('#captions .cue-chip'))?.trim();
-  check('narration: captions show the active cue chip', chip === 'cue: loop', chip);
+  check('narration: captions show the active cue chip', chip === 'cue: chip', chip);
   const cap = (await page.textContent('#captions p'))?.trim() ?? '';
   check('narration: captions hide the mark syntax', cap.length > 0 && !cap.includes('<mark') && !cap.includes('mark:'), cap.slice(0, 60));
-  check('narration: User View stays visible while exploded', await page.isVisible('#user-view'));
-  const uv = (await page.textContent('#user-view')) ?? '';
-  check('narration: User View shows the scene surface', /binjgb\.wasm/.test(uv), uv.slice(0, 60));
   check('narration: zero horizontal overflow', (await overflow(page)) <= 0);
   const c = await contrast(page);
   check('narration: WCAG AA text contrast', c.bad.length === 0, `${c.checked} checked; ${c.bad.slice(0, 3).join('; ')}`);
-  check('narration: no em dash in rendered text', !(await textHasEmDash(page)));
   check('narration: zero console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
-  await shot(page, 'v3-pocket-arcade-cyanotype-exploded.png');
   await page.keyboard.press('Escape');
   check('narration: Escape leaves playback and clears the cue highlight', (await state(page)).mode === 'presenter' && (await page.evaluate(() => window.__mockitup.cueBoxes())).length === 0);
   await context.close();
 }
 {
-  const { page, context, errors } = await open('pocket-arcade-decompile', 'scene=2&mode=playback', MOBILE, { isMobile: true, hasTouch: true });
+  const { page, context, errors } = await open('pocket-arcade-decompile', 'scene=3&mode=playback', MOBILE, { isMobile: true, hasTouch: true });
   check('narration mobile: zero horizontal overflow', (await overflow(page)) <= 0);
   const small = await page.evaluate(() =>
-    [...document.querySelectorAll('.controls button, .controls select, .controls input')]
+    [...document.querySelectorAll('.controls button, .controls select, .controls input, #action-bar button')]
       .filter((b) => {
         const r = b.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && getComputedStyle(b).visibility === 'visible' && !b.closest('[hidden]') && !b.closest('.sr');
@@ -644,7 +744,7 @@ for (const v of V2) {
       .map((b) => ({ id: b.id || b.className, w: b.getBoundingClientRect().width, h: b.getBoundingClientRect().height }))
       .filter((r) => r.w < 44 || r.h < 44),
   );
-  check('narration mobile: playback controls are at least 44px', small.length === 0, JSON.stringify(small.slice(0, 4)));
+  check('narration mobile: playback and action controls are at least 44px', small.length === 0, JSON.stringify(small.slice(0, 4)));
   await page.tap('#btn-narration');
   check('narration mobile: tap toggles Narration', (await page.evaluate(() => window.__mockitup.narration)).enabled === false);
   check('narration mobile: zero console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
