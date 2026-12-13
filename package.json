@@ -1,0 +1,41 @@
+{
+  "name": "mockitup",
+  "version": "0.1.0",
+  "description": "Convert a Markdown design plan into an interactive Three.js visual narrative with Before, Sequence, and After states.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "mockitup": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "examples"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build:viewer && npm run build:cli",
+    "build:viewer": "vite build --config vite.viewer.config.ts",
+    "build:cli": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && vitest run",
+    "verify:browser": "node scripts/verify-browser.mjs"
+  },
+  "dependencies": {
+    "js-yaml": "^5.5.0",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "playwright": "^1.66.0-alpha-2026-12-06",
+    "tsup": "^9.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

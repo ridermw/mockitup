@@ -1,0 +1,134 @@
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startDev, type DevServer, type DevState } from '../src/cli/dev.js';
+import { TEMPLATE_PATH, captureIO } from './helpers.js';
+
+interface StoryboardLike {
+  meta: { title: string };
+  scenes: unknown[];
+}
+
+describe('dev server', () => {
+  let tmp: string;
+  let plan: string;
+  let server: DevServer;
+  const io = captureIO();
+
+  const getState = async (): Promise<DevState> => {
+    const res = await fetch(new URL('/__mockitup/state', server.url));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toMatch(/application\/json/);
+    return (await res.json()) as DevState;
+  };
+
+  beforeAll(async () => {
+    tmp = mkdtempSync(path.join(os.tmpdir(), 'mockitup-dev-'));
+    plan = path.join(tmp, 'plan.md');
+    copyFileSync(TEMPLATE_PATH, plan);
+    server = await startDev(plan, { port: 0, host: '127.0.0.1' }, io);
+  });
+
+  afterAll(async () => {
+    await server?.close();
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('listens on an ephemeral port', () => {
+    expect(server.port).toBeGreaterThan(0);
+    expect(server.url).toBe(`http://127.0.0.1:${server.port}/`);
+    expect(io.outs.join('\n')).toMatch(/dev server: http:\/\/127\.0\.0\.1:/);
+  });
+
+  it('GET / returns the viewer HTML in dev mode', async () => {
+    const res = await fetch(server.url);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toMatch(/text\/html/);
+    const html = await res.text();
+    expect(html).toMatch(/<html/i);
+    expect(html).toContain('window.__MOCKITUP_DEV__ = true;');
+  });
+
+  it('GET /__mockitup/state returns an ok state with the storyboard', async () => {
+    const s = await getState();
+    expect(s.ok).toBe(true);
+    expect(s.file).toBe('plan.md');
+    expect(s.errors).toEqual([]);
+    const sb = s.storyboard as StoryboardLike;
+    expect(sb.meta.title).toBe('Replace Me: System Name');
+    expect(sb.scenes).toHaveLength(3);
+  });
+
+  it('GET /storyboard.json returns the storyboard and unknown paths 404', async () => {
+    const sb = (await (await fetch(new URL('/storyboard.json', server.url))).json()) as StoryboardLike;
+    expect(sb.scenes).toHaveLength(3);
+    expect((await fetch(new URL('/nope', server.url))).status).toBe(404);
+    expect((await fetch(new URL('/audio/missing.mp3', server.url))).status).toBe(404);
+  });
+
+  it('reports errors after an invalid edit and keeps serving, then recovers', async () => {
+    const original = readFileSync(plan, 'utf8');
+    const before = (await getState()).version;
+
+    writeFileSync(plan, original.replace('mockitup: 1', 'mockitup: 3'));
+    server.refresh();
+    const broken = await getState();
+    expect(broken.ok).toBe(false);
+    expect(broken.storyboard).toBeNull();
+    expect(broken.errors.map((e) => e.code)).toContain('E_SCHEMA_VERSION');
+    expect(broken.errors[0].line).toBe(2);
+    expect(broken.version).toBeGreaterThan(before);
+    expect(io.errs.join('\n')).toMatch(/\[E_SCHEMA_VERSION\]/);
+    expect((await fetch(server.url)).status).toBe(200);
+
+    writeFileSync(plan, original.replace('title: "Replace Me: System Name"', 'title: "Fixed"'));
+    server.refresh();
+    const fixed = await getState();
+    expect(fixed.ok).toBe(true);
+    expect((fixed.storyboard as StoryboardLike).meta.title).toBe('Fixed');
+    expect(fixed.version).toBeGreaterThan(broken.version);
+  });
+
+  it('reports a read error when the plan disappears, without crashing', async () => {
+    const original = readFileSync(plan, 'utf8');
+    rmSync(plan);
+    server.refresh();
+    const s = await getState();
+    expect(s.ok).toBe(false);
+    expect(s.errors[0].code).toBe('E_READ');
+    writeFileSync(plan, original);
+    server.refresh();
+    expect((await getState()).ok).toBe(true);
+  });
+
+  it('sends an SSE hello event on /__mockitup/events', async () => {
+    const controller = new AbortController();
+    const res = await fetch(new URL('/__mockitup/events', server.url), { signal: controller.signal });
+    expect(res.headers.get('content-type')).toMatch(/text\/event-stream/);
+    const reader = res.body!.getReader();
+    const { value } = await reader.read();
+    expect(new TextDecoder().decode(value)).toMatch(/^event: hello\ndata: \d+/);
+    controller.abort();
+    await reader.cancel().catch(() => undefined);
+  });
+
+  it('serves audio assets referenced by the plan', async () => {
+    const original = readFileSync(plan, 'utf8');
+    writeFileSync(path.join(tmp, 'scene-01.mp3'), Buffer.from([9, 8, 7]));
+    writeFileSync(plan, original.replace('id: baseline', 'id: baseline\naudio: scene-01.mp3'));
+    server.refresh();
+    const res = await fetch(new URL('/audio/scene-01.mp3', server.url));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('audio/mpeg');
+    expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([9, 8, 7]);
+    writeFileSync(plan, original);
+    server.refresh();
+  });
+});
+
+describe('dev server startup errors', () => {
+  it('rejects a missing plan file', async () => {
+    await expect(startDev(path.join(os.tmpdir(), 'mockitup-does-not-exist', 'plan.md'), { port: 0 }, captureIO())).rejects.toThrow(/file not found/);
+  });
+});

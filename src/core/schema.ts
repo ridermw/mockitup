@@ -1,0 +1,134 @@
+import { z } from 'zod';
+import {
+  CAMERA_PRESETS,
+  CLAIM_STATUSES,
+  FLOW_KINDS,
+  FLOW_STATES,
+  METRIC_STATUSES,
+  NODE_STATES,
+  NODE_TYPES,
+  PHASES,
+  SEVERITIES,
+  VISUAL_STYLES,
+} from './types.js';
+
+const id = z
+  .string({ error: 'must be a string id' })
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, { error: 'must be a lowercase kebab-case id (for example "disk-scanner")' });
+const text = z.string({ error: 'must be a string' }).trim().min(1, { error: 'must not be empty' });
+const enumOf = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.enum(values, { error: `must be one of: ${values.join(', ')}` });
+
+export const frontmatterSchema = z.strictObject({
+  mockitup: z.literal(1, { error: 'must be 1 (supported schema version)' }),
+  title: text,
+  subtitle: z.string().optional().default(''),
+  overall_status: enumOf(CLAIM_STATUSES),
+  visual_style: enumOf(VISUAL_STYLES).optional().default('drafting'),
+  audio_base_path: z.string().optional(),
+});
+
+export const systemSchema = z.strictObject({
+  layers: z
+    .array(
+      z.strictObject({
+        id,
+        label: text,
+        order: z.number({ error: 'must be a number' }).int({ error: 'must be an integer' }).min(0, { error: 'must be 0 or greater' }),
+      }),
+      { error: 'must be a list' },
+    )
+    .min(1, { error: 'must declare at least one layer' }),
+  nodes: z
+    .array(
+      z.strictObject({
+        id,
+        label: text,
+        layer: id,
+        type: enumOf(NODE_TYPES),
+        initial_state: enumOf(['normal', 'absent'] as const).optional().default('normal'),
+        position: z.tuple([z.number(), z.number()], { error: 'must be an [x, z] pair of numbers' }).optional(),
+        description: z.string().optional().default(''),
+      }),
+      { error: 'must be a list' },
+    )
+    .min(1, { error: 'must declare at least one node' }),
+  groups: z
+    .array(
+      z.strictObject({
+        id,
+        label: text,
+        members: z.array(id, { error: 'must be a list of node ids' }).min(1, { error: 'must list at least one member node' }),
+      }),
+      { error: 'must be a list' },
+    )
+    .optional()
+    .default([]),
+  flows: z
+    .array(
+      z.strictObject({
+        id,
+        from: id,
+        to: id,
+        label: text,
+        kind: enumOf(FLOW_KINDS),
+      }),
+      { error: 'must be a list' },
+    )
+    .optional()
+    .default([]),
+});
+
+export const metricSchema = z.strictObject({
+  label: text,
+  value: z.union([z.string(), z.number()], { error: 'must be a string or number' }),
+  unit: z.string().optional(),
+  status: enumOf(METRIC_STATUSES),
+  source: z.string().optional(),
+});
+
+export const metricsSchema = z.array(metricSchema, { error: 'must be a list of metrics' });
+
+export const sceneSchema = z.strictObject({
+  id,
+  phase: enumOf(PHASES),
+  claim_status: enumOf(CLAIM_STATUSES),
+  duration_sec: z.number({ error: 'must be a number' }).positive({ error: 'must be greater than 0' }).optional().default(10),
+  audio: z.string().trim().min(1).optional(),
+  camera: z
+    .strictObject({
+      preset: enumOf(CAMERA_PRESETS).optional().default('overview'),
+      focus_nodes: z.array(id).optional().default([]),
+    })
+    .optional(),
+  node_states: z.record(z.string(), enumOf(NODE_STATES)).optional().default({}),
+  flow_states: z.record(z.string(), enumOf(FLOW_STATES)).optional().default({}),
+  callouts: z
+    .array(
+      z.strictObject({
+        target: z.string({ error: 'must be a node, flow, or group id' }),
+        text,
+        severity: enumOf(SEVERITIES).optional().default('info'),
+      }),
+    )
+    .optional()
+    .default([]),
+  metrics: metricsSchema.optional().default([]),
+});
+
+export const afterSchema = z.strictObject({
+  status: enumOf(CLAIM_STATUSES),
+  verification_criteria: z.array(text, { error: 'must be a list of strings' }),
+});
+
+export type FrontmatterInput = z.infer<typeof frontmatterSchema>;
+export type SystemInput = z.infer<typeof systemSchema>;
+export type SceneInput = z.infer<typeof sceneSchema>;
+export type MetricInput = z.infer<typeof metricSchema>;
+export type AfterInput = z.infer<typeof afterSchema>;
+
+export function formatPath(path: PropertyKey[]): string {
+  return path
+    .map((p, i) => (typeof p === 'number' ? `[${p}]` : i === 0 ? String(p) : `.${String(p)}`))
+    .join('');
+}
