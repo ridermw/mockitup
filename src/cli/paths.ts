@@ -23,6 +23,6 @@ export function viewerDir(): string {
   return path.join(packageRoot(), 'dist', 'viewer');
 }
 
-export function templatePath(): string {
-  return path.join(packageRoot(), 'skills', 'mockitup-plan', 'references', 'plan-template.md');
+export function templatePath(lexicon = false): string {
+  return path.join(packageRoot(), 'skills', 'mockitup-plan', 'references', lexicon ? 'plan-template-dsl.md' : 'plan-template.md');
 }

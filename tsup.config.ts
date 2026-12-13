@@ -10,4 +10,6 @@ export default defineConfig({
   splitting: false,
   sourcemap: false,
   banner: { js: '#!/usr/bin/env node' },
+  // Loaded on demand by `export --render-frames`. Not bundled.
+  external: ['playwright'],
 });

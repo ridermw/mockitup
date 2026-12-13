@@ -7,7 +7,7 @@ import type { IO } from '../src/cli/commands.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const TEMPLATE_PATH = path.join(ROOT, 'skills', 'mockitup-plan', 'references', 'plan-template.md');
-export const EXAMPLE_PLANS = ['disk-cleanup-cli', 'hammer-drafting', 'hammer-couriers', 'hammer-specimen'].map((name) =>
+export const EXAMPLE_PLANS = ['disk-cleanup-cli', 'hammer-drafting', 'hammer-couriers', 'hammer-specimen', 'hammer-dsl'].map((name) =>
   path.join(ROOT, 'examples', name, 'plan.md'),
 );
 

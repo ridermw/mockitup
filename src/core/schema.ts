@@ -118,6 +118,14 @@ export const sceneSchema = z.strictObject({
     .optional()
     .default([]),
   metrics: metricsSchema.optional().default([]),
+  tooltips: z.record(z.string(), text).optional().default({}),
+  view: z
+    .strictObject({
+      explode: z.boolean({ error: 'must be true or false' }).optional(),
+      xray: z.boolean({ error: 'must be true or false' }).optional(),
+      style: enumOf(VISUAL_STYLES).optional(),
+    })
+    .optional(),
   user_surface: z
     .strictObject({
       kind: enumOf(USER_SURFACE_KINDS),

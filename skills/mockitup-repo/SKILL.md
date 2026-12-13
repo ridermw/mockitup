@@ -11,7 +11,7 @@ This skill reads an existing repository and writes a `mockitup` plan that explai
 2. **Sequence:** How do its real modules, data paths, and control loops solve that problem?
 3. **After:** What can a user do with it today? What is only on the roadmap?
 
-Use `references/repo-audit-checklist.md` during the inspection. For the plan format, error codes, and fixes, use the `mockitup-plan` skill and its `references/plan-template.md`.
+Use `references/repo-audit-checklist.md` during the inspection. Write the plan in the mockitup lexicon (one ```` ```mockitup ```` block). Start from `references/plan-template-dsl.md` in the `mockitup-plan` skill, or run `mockitup init <path> --lexicon`. For the grammar, see `docs/LEXICON.md`. For error codes and fixes, use the `mockitup-plan` skill. `examples/hammer-dsl/plan.md` is a complete repository audit in the lexicon.
 
 ## Rules that do not change
 
@@ -46,10 +46,10 @@ Stop when you can answer these questions with evidence:
 ### Step 3: Map the repository to the plan
 
 1. **Layers.** Map architectural tiers to layers. Examples: user and CLI at the top, runtime in the middle, storage at the bottom.
-2. **Nodes.** Map each real module, store, or external actor to one node. Use the module name in the `label`. Put the file path in the `description`.
+2. **Nodes.** Map each real module, store, or external actor to one node. Use the module name in the label. Put the file path in the description (the text after `:`). The viewer shows it in the node tooltip.
 3. **Flows.** Map each real call, file write, or event to one flow. Use only paths that the code shows.
 4. **Groups.** Frame modules that form one subsystem.
-5. **Roadmap components.** The `## After` status must match every `after` scene. An After block that describes the code today is `observed`, so it cannot also show planned nodes as part of the end state. Leave roadmap components out of the topology, and list them in the After prose and in `## Constraints`. Add them as `initial_state: absent` nodes only if the user wants a planned narrative with `status: planned`.
+5. **Roadmap components.** The `## After` status must match every `after` scene. An After block that describes the code today is `observed`, so it cannot also show planned nodes as part of the end state. Leave roadmap components out of the topology, and list them in the After prose and in `## Constraints`. Add them as `absent` nodes only if the user wants a planned narrative with `status: planned`.
 
 ### Step 4: Write the narrative
 
@@ -61,9 +61,11 @@ Stop when you can answer these questions with evidence:
 
 Keep each scene script at 120 words or fewer. Use at most 4 callouts per scene.
 
+Add a `tooltip <node> "text"` line when a scene needs a detail that the node description does not give, for example the function that enforces a gate.
+
 ### Step 4b: Add a user surface to each scene
 
-Add a `user_surface` block to each scene. It shows what a user of the repository types and sees in that scene. Follow the surface rules in the `mockitup-plan` skill. For a repository audit, also apply these rules:
+Add a `surface` statement (YAML: `user_surface`) to each scene. It shows what a user of the repository types and sees in that scene. Follow the surface rules in the `mockitup-plan` skill. For a repository audit, also apply these rules:
 
 1. Derive each line from a command example in the repository's README or docs. Record the `file:line` for each command in your notes.
 2. Copy commands, flags, and file paths exactly. Never invent a flag, a subcommand, or an option value.
@@ -71,7 +73,7 @@ Add a `user_surface` block to each scene. It shows what a user of the repository
 4. Write `[UNMEASURED]` for each runtime value that no cited source measures: tokens, context size, counts, sizes, and times.
 5. Use placeholders such as `<session dir>` or `[path]` for values that change per run.
 6. Match the surface to the scene. A scene about an archive shows the archive path. A scene about a gate shows the gate command and its documented refusal message.
-7. Pick `kind: terminal` for a typed command and its output, `kind: output` for file or report content, and `kind: ui` for interface text.
+7. Pick `terminal` for a typed command and its output, `output` for file or report content, and `ui` for interface text.
 
 ### Step 5: Validate and fix
 
@@ -91,7 +93,7 @@ Run:
 mockitup dev <plan.md>
 ```
 
-Step through the scenes with the user. Check that no roadmap item looks finished and that every number has a source. Edit, validate, and preview again. When the user is satisfied, run `mockitup build <plan.md> --out <dir>`.
+Step through the scenes with the user. Check that no roadmap item looks finished and that every number has a source. Edit, validate, and preview again. When the user is satisfied, run `mockitup build <plan.md> --out <dir>`. To share the walkthrough as a deck, a script, or a video, run `mockitup export <plan.md> --format all --out <dir>`.
 
 ### Step 7: Confirm isolation
 

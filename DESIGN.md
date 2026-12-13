@@ -202,6 +202,10 @@ A wireframe perimeter frame around the member nodes. The frame is computed from 
 
 HTML overlays anchored to a node, flow, or group, with a hairline leader line. The viewer clamps callouts inside the viewport. A scene has at most 4 callouts. A callout never targets an absent node or a hidden flow.
 
+### Node tooltips
+
+A tooltip is a small panel next to a node. It shows the node label, its type and layer, the current state, the description (or the scene `tooltip` text), and the incoming and outgoing flows with their states. Hover a node to show it. Click a node to pin it. `N` and `Shift+N` move keyboard focus through the visible nodes and pin the tooltip. `Escape` closes it. The tooltip stays inside the stage and uses the panel color tokens of the active world.
+
 ### Label collision priority
 
 Labels must not overlap. When two labels collide, the label with lower priority hides. Priority from high to low:
@@ -239,6 +243,8 @@ Rendering time and simulation time are separate.
 |---|---|---|
 | Explode layers | `E` | Expands vertical spacing between plates |
 | X-Ray | `X` | Lowers fill opacity of non-active geometry. Ink contours stay crisp. |
+
+A scene can set its opening cutaway with `animate explode`, `assemble`, `xray`, or `solid` in the lexicon (YAML: `view`). The presenter can still change it with `E` and `X`.
 
 ## 10. Truthfulness materiality
 
@@ -303,7 +309,8 @@ A planned item must never render with the solid observed material.
 | `T` | Toggle Light and Dark theme |
 | `U` | Show or hide the User View card |
 | `W` | Cycle the visual world: paper-drafting, cyanotype-blueprint, studio-slate |
-| `Escape` | Close drawers or exit fullscreen |
+| `N`, `Shift+N` | Focus the next or previous node and pin its tooltip |
+| `Escape` | Close the tooltip, then drawers, or exit fullscreen |
 
 `Tab`, `Shift+Tab`, `Enter`, and `Space` operate all controls.
 

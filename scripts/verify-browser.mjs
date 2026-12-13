@@ -14,7 +14,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const shotsDir = args.includes('--shots') ? path.resolve(args[args.indexOf('--shots') + 1]) : null;
 const skipBuild = args.includes('--skip-build');
-const EXAMPLES = ['disk-cleanup-cli', 'hammer-drafting', 'hammer-couriers', 'hammer-specimen'];
+const EXAMPLES = ['disk-cleanup-cli', 'hammer-drafting', 'hammer-couriers', 'hammer-specimen', 'hammer-dsl'];
 const DESKTOP = { width: 1280, height: 800 };
 const MOBILE = { width: 390, height: 844 };
 // Software WebGL in headless Chromium logs GPU stall notices. These are driver notes, not app errors.
@@ -116,6 +116,8 @@ async function contrast(page) {
       if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
       // Disabled controls are exempt under WCAG 1.4.3.
       if (el.closest('button:disabled')) continue;
+      // Visually hidden screen reader content (.sr) draws no visible text.
+      if (el.closest('.sr')) continue;
       let o = 1;
       for (let n = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
       if (o < 0.99) continue;
@@ -312,7 +314,7 @@ const textHasEmDash = (page) => page.evaluate((d) => document.body.innerText.inc
       .filter((b) => {
         const r = b.getBoundingClientRect();
         const cs = getComputedStyle(b);
-        return r.width > 0 && r.height > 0 && cs.visibility === 'visible' && !b.closest('[hidden]');
+        return r.width > 0 && r.height > 0 && cs.visibility === 'visible' && !b.closest('[hidden]') && !b.closest('.sr');
       })
       .map((b) => ({ id: b.id || b.className, w: b.getBoundingClientRect().width, h: b.getBoundingClientRect().height }))
       .filter((r) => r.w < 44 || r.h < 44),
@@ -527,6 +529,62 @@ for (const v of V2) {
   check('v2 mobile: zero horizontal overflow', (await overflow(page)) <= 0);
   check('v2 mobile: zero console errors', errors.length === 0);
   await shot(page, 'v2-mobile-390x844.png');
+  await context.close();
+}
+
+// 6e. Lexicon example: scene view beats and node tooltips (hover, click, keyboard).
+{
+  const { page, context, errors } = await open('hammer-dsl', 'scene=4');
+  await page.waitForTimeout(800);
+  check('lexicon: animate explode opens scene 4 exploded', (await snap(page)).explode > 0.5);
+  // Hover: find a pixel on the shell-tool node body, then move the real mouse there.
+  const hit = await page.evaluate(() => {
+    const h = window.__mockitup;
+    for (const id of ['shell-tool', 'mcp-bridge', 'os-sandbox']) {
+      const p = h.nodeScreen(id);
+      if (!p) continue;
+      for (let dy = 4; dy <= 60; dy += 4) for (const dx of [0, -8, 8]) if (h.pickAt(p.x + dx, p.y + dy) === id) return { id, x: p.x + dx, y: p.y + dy };
+    }
+    return null;
+  });
+  check('tooltip: raycast finds a node under the pointer', !!hit, JSON.stringify(hit));
+  if (hit) {
+    const sr = await page.evaluate(() => {
+      const r = document.getElementById('stage').getBoundingClientRect();
+      return { left: r.left, top: r.top };
+    });
+    await page.mouse.move(sr.left + hit.x - 30, sr.top + hit.y - 30);
+    await page.mouse.move(sr.left + hit.x, sr.top + hit.y, { steps: 4 });
+    await page.waitForTimeout(300);
+    const t = await page.evaluate(() => window.__mockitup.tooltip);
+    check('tooltip: hover shows the node tooltip', t && t.id === hit.id && !t.pinned, JSON.stringify(t && { id: t.id, pinned: t.pinned }));
+    await page.mouse.click(sr.left + hit.x, sr.top + hit.y);
+    await page.waitForTimeout(200);
+    check('tooltip: click pins the tooltip', (await page.evaluate(() => window.__mockitup.tooltip))?.pinned === true);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+    check('tooltip: Escape closes the tooltip', (await page.evaluate(() => window.__mockitup.tooltip)) === null);
+  }
+  await page.keyboard.press('n');
+  await page.waitForTimeout(200);
+  const kb = await page.evaluate(() => window.__mockitup.tooltip);
+  check('tooltip: N key focuses a node and pins its tooltip', kb && kb.pinned === true);
+  await page.evaluate(() => window.__mockitup.showTooltip('mcp-bridge'));
+  await page.waitForTimeout(300);
+  const tt = await page.evaluate(() => window.__mockitup.tooltip);
+  const stage = await page.evaluate(() => {
+    const r = document.getElementById('stage').getBoundingClientRect();
+    return { w: r.width, h: r.height };
+  });
+  check('tooltip: shows the scene tooltip text', tt && /Zero MCP schemas/.test(tt.text), tt?.text.slice(0, 80));
+  check('tooltip: shows the current state', tt && /added/i.test(tt.text));
+  check('tooltip: lists the incoming flow', tt && /hammer mcp call/.test(tt.text));
+  check('tooltip: stays inside the stage', tt && tt.x >= 0 && tt.y >= 0 && tt.x + tt.w <= stage.w + 1 && tt.y + tt.h <= stage.h + 1, JSON.stringify(tt && { x: tt.x, y: tt.y, w: tt.w, h: tt.h }));
+  const c = await contrast(page);
+  check('tooltip: WCAG AA text contrast', c.bad.length === 0, `${c.checked} checked; ${c.bad.slice(0, 3).join('; ')}`);
+  check('tooltip: no em dash in rendered text', !(await textHasEmDash(page)));
+  check('lexicon: zero console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await shot(page, 'v3-hammer-dsl-tooltip.png');
   await context.close();
 }
 

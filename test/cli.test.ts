@@ -52,6 +52,13 @@ describe('init', () => {
     expect(io.outs.join('\n')).toMatch(/Created .*new-plan\.md/);
   });
 
+  it('writes the lexicon template with --lexicon', () => {
+    const target = path.join(dir(), 'lex.md');
+    expect(runInit(target, { lexicon: true }, captureIO())).toBe(0);
+    expect(readFileSync(target, 'utf8')).toContain('```mockitup');
+    expect(compileFile(target).errors).toEqual([]);
+  });
+
   it('refuses to overwrite without --force', () => {
     const target = path.join(dir(), 'plan.md');
     writeFileSync(target, 'keep me');

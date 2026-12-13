@@ -492,6 +492,36 @@ export class World {
     this.goToAuthoredView(false);
   }
 
+  /** Returns the id of the visible node under a client point, or null. */
+  pickNode(clientX: number, clientY: number): string | null {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return null;
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    const targets: THREE.Object3D[] = [];
+    const owner = new Map<THREE.Object3D, string>();
+    for (const v of this.nodes.values()) {
+      if (!v.group.visible || v.state === 'absent') continue;
+      v.group.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh && o !== v.ring) {
+          targets.push(o);
+          owner.set(o, v.node.id);
+        }
+      });
+    }
+    const hit = ray.intersectObjects(targets, false)[0];
+    return hit ? (owner.get(hit.object) ?? null) : null;
+  }
+
+  /** Stage-pixel position of the top of a node, or null when the node is not on screen. */
+  nodeScreen(id: string): { x: number; y: number } | null {
+    const v = this.nodes.get(id);
+    if (!v || !v.group.visible) return null;
+    const s = this.toScreen(this.nodeTop(id));
+    return s.ok ? { x: s.x, y: s.y } : null;
+  }
+
   getSettings(): WorldSettings {
     return { ...this.settings };
   }

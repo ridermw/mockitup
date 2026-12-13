@@ -1,0 +1,158 @@
+# The mockitup lexicon
+
+The mockitup lexicon is a compact, line-based language for a 3D plan narrative. It works like a Mermaid diagram: you write one fenced block in any Markdown file, and the `mockitup` compiler turns it into a site, a script, a slide deck, a voiceover manifest, or a video plan.
+
+````markdown
+```mockitup
+world "Disk Cleanup CLI"
+status planned
+layer cli "CLI"
+layer fs "File system"
+actor user "User" @ cli
+service scanner "Scanner" @ cli : "Walks the tree and sizes each folder"
+storage disk "Disk" @ fs
+user --> scanner : "scan ~/Downloads" control
+scanner --> disk : "stat calls" io
+...
+```
+````
+
+The compiler desugars the block into the canonical YAML plan format (see `skills/mockitup-plan/references/plan-template.md`). Both formats compile to the same `storyboard.json` intermediate representation (IR) and pass through the same validator. The lexicon does not weaken any `E_*` error or `W_*` warning. Diagnostics point to lines in the lexicon block.
+
+`mockitup validate`, `dev`, `build`, and `export` detect the block automatically. A file that has no ```` ```mockitup ```` block compiles as a YAML plan.
+
+## File rules
+
+- Use one ```` ```mockitup ```` block per file. A second block gives `E_DSL_DUPLICATE`. A block with no closing fence gives `E_DSL_SYNTAX`.
+- Markdown outside the block is ignored by the compiler. Use it for a title and a short introduction.
+- Use one statement per line. Indent the body of `scope:`, `before:`, `after:`, `constraints:`, and `scene` with spaces.
+- A line that starts with `%%`, `#`, or `//` is a comment.
+- Put text in double quotes. Use `\"` for a quote inside a string.
+- Identifiers use letters, digits, `-`, and `_`. Example: `eval-bench`.
+
+## World settings
+
+| Statement | IR field | Values |
+| --- | --- | --- |
+| `world "Title"` (or `title`) | `meta.title` | Text. Required. |
+| `subtitle "Text"` | `meta.subtitle` | Text. |
+| `status <s>` | `meta.overallStatus` | `observed`, `planned`, `verified` |
+| `theme <t>` | `meta.designLanguage` | `paper-drafting`, `cyanotype-blueprint`, `studio-slate` |
+| `style <s>` | `meta.visualStyle` | `drafting`, `anthropomorphic` |
+| `audio_base "path"` | `meta.audioBasePath` | Folder for scene audio files. |
+
+## Scope
+
+```text
+scope:
+  The system boundary, in prose. A blank line starts a new paragraph.
+  nongoal "One thing this work does not change."
+```
+
+## Layers, nodes, groups, flows
+
+```text
+layer <id> "Label"
+<type> <id> "Label" @ <layer> [absent] [at x,z] [: "Tooltip text"]
+group <id> "Label" { <node>, <node>, ... }
+<from> --> <to> [: "Label"] [data|control|io|event] [as <flowId>]
+```
+
+- Declare layers from top to bottom. The first layer is the top tier of the diorama.
+- Node types are `actor`, `service`, `compute`, `storage`, and `queue`.
+- `absent` sets `initial_state: absent`. Use it for a node that a later scene adds.
+- `at x,z` pins the node position on its layer. Without it, the auto-layout places the node.
+- The text after `:` is the node description. The viewer shows it in the node tooltip.
+- The flow kind defaults to `data`. The flow id defaults to `<from>-<to>`. Use `as <flowId>` only when two flows join the same nodes.
+
+## Before, After, Constraints
+
+```text
+before:
+  Prose that describes the baseline and its evidence.
+  metric "Label" = <value> ["unit"] (<status>[, source: "where the value comes from"])
+
+after planned:
+  verify "A check that proves the end state."
+  Prose that describes the end state and the next action.
+
+constraints:
+  constraint "A limit, an assumption, a risk, or an unknown."
+```
+
+- The `after` status is `observed`, `planned`, or `verified`. The default is `planned`.
+- Each `verify` line adds one verification criterion. At least one is required.
+- `verify` and `constraint` can also appear at the top level.
+
+## Metrics
+
+```text
+metric "Request latency p95" = 420 "ms" (observed, source: "load test 2026-12-01, k6 report")
+metric "Request latency p95" = [UNMEASURED] "ms" (unmeasured)
+```
+
+- The status is `observed`, `planned`, `verified`, or `unmeasured`.
+- A concrete value requires `source:`. If it has no source, the compiler gives `E_METRIC_SOURCE`.
+- `[UNMEASURED]` gives the warning `W_UNMEASURED`. The viewer marks the value with the amber accent.
+- A numeric value becomes a number. A quoted value stays text.
+
+## Scenes
+
+```text
+scene <id> "Title"
+  phase before|transition|after
+  claim observed|planned|verified
+  duration 30
+  audio "scene-01.mp3"
+  camera overview|focus|isometric|top [focus] <node>, <node>
+  animate explode|assemble|xray|solid|couriers|drafting[, ...]
+  state <node>=<state> <node>=<state> ...
+  flow <from>-><to> <state>
+  flow <flowId> <state>
+  callout <target> "Text" [info|warning|change]
+  tooltip <node> "Text for this scene"
+  metric "Label" = <value> ["unit"] (<status>[, source: "..."])
+  surface terminal|output|ui "Title"
+    | first line the user sees
+    | second line
+  say:
+    Spoken narration. A blank line starts a new paragraph.
+```
+
+Scene statements:
+
+- `state` node states: `absent`, `normal`, `active`, `bottleneck`, `added`, `removed`, `muted`. States carry forward to the next scene. `added` becomes `normal` and `removed` becomes `absent` in the next scene unless you set them again.
+- `flow` states: `hidden`, `idle`, `active`, `bottleneck`, `blocked`. A flow is hidden when either endpoint is absent.
+- `callout` targets a node, a group, or a flow (`a->b`). A callout on an absent node gives `E_CALLOUT_ABSENT`. Use 4 callouts or fewer per scene.
+- `tooltip` overrides the node description for this scene only. A tooltip on an unknown node gives `E_UNKNOWN_REF`. A tooltip on an absent node gives `E_CALLOUT_ABSENT`.
+- `animate` sets the camera beats for the scene. `explode` and `assemble` set the layer spacing. `xray` and `solid` set the fill opacity. `couriers` and `drafting` set the visual style. The viewer applies these when the scene opens. The presenter can still change them with `E`, `X`, and `V`.
+- `surface` pins the end-user view (12 lines or fewer). It stays visible when the layers explode.
+- `say:` is the spoken script. Keep it at 120 words or fewer per scene. A single-line form is also valid: `say "Text."`.
+
+## Truthfulness rules
+
+The lexicon uses the same rules as the YAML format:
+
+- Each concrete metric value has a source.
+- The `after` status must match the `claim` of each `phase after` scene.
+- `status verified` requires `after verified`, and each `after` scene must claim `verified`.
+- An unknown id in `state`, `flow`, `callout`, `tooltip`, or `camera focus` gives `E_UNKNOWN_REF`.
+
+See the error table in `skills/mockitup-plan/SKILL.md` for each code and its fix.
+
+## Export targets
+
+```bash
+mockitup export plan.md --format web            --out dist/web     # interactive Three.js site
+mockitup export plan.md --format script         --out dist/script  # script.md + script.json cue sheet
+mockitup export plan.md --format audio-manifest --out dist/audio   # SSML voiceover manifest
+mockitup export plan.md --format slides         --out dist/slides  # deck.pptx with speaker notes
+mockitup export plan.md --format video          --out dist/video --render-frames  # frames + assemble.sh
+mockitup export plan.md --format all            --out dist/all     # each target in its own folder
+```
+
+`--render-frames` requires Playwright and Chromium. `assemble.sh` requires `ffmpeg` at run time only.
+
+## Full example
+
+`examples/hammer-dsl/plan.md` is the `examples/hammer-drafting/plan.md` plan in the lexicon. It is 325 lines. The YAML version is 739 lines. Both compile to the same nodes, scene states, scripts, and warnings.

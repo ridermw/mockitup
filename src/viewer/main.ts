@@ -122,7 +122,7 @@ root.innerHTML = `
   </div>
 </header>
 <main class="body">
-  <section class="stage" id="stage" aria-label="System diorama">
+  <section class="stage" id="stage" aria-label="System diorama" tabindex="-1">
     <div class="overlay" id="overlay"></div>
     <div class="scene-chip" id="scene-chip" aria-live="polite" data-obstacle="chip"></div>
     <div class="dock">
@@ -130,6 +130,8 @@ root.innerHTML = `
       <div class="legend" id="legend" aria-label="Legend" data-obstacle="legend"></div>
     </div>
     <div class="captions" id="captions" aria-live="polite" data-obstacle="captions" hidden></div>
+    <div class="node-tip" id="node-tip" role="tooltip" hidden></div>
+    <nav class="node-nav sr" id="node-nav" aria-label="Diorama nodes. Focus a node to read its tooltip."></nav>
     <div class="stage-msg" id="stage-msg" role="status"></div>
     <div class="fallback" id="fallback" hidden></div>
   </section>
@@ -174,6 +176,8 @@ const el = {
   overlay: $('overlay'),
   chip: $('scene-chip'),
   userView: $('user-view'),
+  tip: $('node-tip'),
+  nodeNav: $('node-nav'),
   legend: $('legend'),
   captions: $('captions'),
   msg: $('stage-msg'),
@@ -481,8 +485,20 @@ function goTo(i: number) {
   sceneElapsed = 0;
   renderScene();
   world?.setScene(next);
+  if (changed) applySceneView();
+  renderNodeNav();
   writeHash();
   if (changed || state.mode === 'playback') startSceneAudio();
+}
+
+/** Applies the scene's authored view hints (from `animate` in the lexicon). Null hints keep the current setting. */
+function applySceneView() {
+  if (!sb) return;
+  const v = sb.scenes[state.scene].view;
+  if (!v) return;
+  if (v.explode !== null && v.explode !== state.explode) toggle('explode');
+  if (v.xray !== null && v.xray !== state.xray) toggle('xray');
+  if (v.style !== null && v.style !== state.style) setStyle(v.style);
 }
 
 function setMode(m: Mode) {
@@ -615,6 +631,123 @@ function playbackTick(dt: number) {
   renderCaptions(progress);
 }
 
+// ---------------- node tooltips ----------------
+
+let tipId: string | null = null;
+let tipPinned = false;
+
+function tooltipHtml(id: string): string {
+  if (!sb) return '';
+  const sc = sb.scenes[state.scene];
+  const node = sb.scope.nodes.find((n) => n.id === id);
+  if (!node) return '';
+  const label = (nid: string) => sb!.scope.nodes.find((n) => n.id === nid)?.label ?? nid;
+  const st = sc.nodeStates[id] ?? 'normal';
+  const layer = sb.scope.layers.find((l) => l.id === node.layer)?.label ?? node.layer;
+  const sceneTip = sc.tooltips?.[id];
+  const flows = sb.scope.flows.filter((f) => (f.from === id || f.to === id) && sc.flowStates[f.id] !== 'hidden');
+  const flowLine = (f: (typeof flows)[number]) => {
+    const inbound = f.to === id;
+    const fs = sc.flowStates[f.id] ?? 'idle';
+    return `<li class="tt-flow fs-${fs}"><span class="tt-dir mono" aria-label="${inbound ? 'incoming' : 'outgoing'}">${inbound ? 'IN' : 'OUT'}</span> ${escapeHtml(inbound ? label(f.from) : label(f.to))}: ${escapeHtml(f.label)} <span class="tt-fs mono">${fs}</span></li>`;
+  };
+  const ins = flows.filter((f) => f.to === id);
+  const outs = flows.filter((f) => f.from === id);
+  return `
+    <div class="tt-head"><strong class="tt-label">${escapeHtml(node.label)}</strong><span class="tt-state mono st-${st}">${st.toUpperCase()}</span></div>
+    <div class="tt-meta mono">${escapeHtml(node.type)} · ${escapeHtml(layer)}</div>
+    ${sceneTip ? `<p class="tt-text">${escapeHtml(sceneTip)}</p>` : ''}
+    ${node.description ? `<p class="tt-desc${sceneTip ? ' muted' : ''}">${escapeHtml(node.description)}</p>` : ''}
+    ${ins.length + outs.length ? `<ul class="tt-flows">${[...ins, ...outs].map(flowLine).join('')}</ul>` : '<p class="tt-desc muted">No visible flows in this scene.</p>'}`;
+}
+
+function showTooltip(id: string | null, pin = false) {
+  if (!sb || !id || (sb.scenes[state.scene].nodeStates[id] ?? 'normal') === 'absent') {
+    tipId = null;
+    tipPinned = false;
+    el.tip.hidden = true;
+    el.tip.removeAttribute('data-node');
+    return;
+  }
+  tipId = id;
+  tipPinned = pin;
+  el.tip.dataset.node = id;
+  el.tip.dataset.pinned = pin ? '1' : '0';
+  el.tip.innerHTML = tooltipHtml(id);
+  el.tip.hidden = false;
+  positionTooltip();
+}
+
+function positionTooltip() {
+  if (!tipId || el.tip.hidden || !world) return;
+  const p = world.nodeScreen(tipId);
+  if (!p) {
+    el.tip.style.visibility = 'hidden';
+    return;
+  }
+  el.tip.style.visibility = 'visible';
+  const W = el.stage.clientWidth;
+  const H = el.stage.clientHeight;
+  const w = el.tip.offsetWidth;
+  const h = el.tip.offsetHeight;
+  let x = p.x + 16;
+  let y = p.y - h - 12;
+  if (x + w > W - 8) x = p.x - w - 16;
+  if (y < 8) y = p.y + 16;
+  x = Math.max(8, Math.min(x, W - w - 8));
+  y = Math.max(8, Math.min(y, H - h - 8));
+  el.tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
+
+function renderNodeNav() {
+  if (!sb) return;
+  const sc = sb.scenes[state.scene];
+  el.nodeNav.innerHTML = sb.scope.nodes
+    .filter((n) => (sc.nodeStates[n.id] ?? 'normal') !== 'absent')
+    .map((n) => `<button type="button" class="node-focus" data-node="${escapeHtml(n.id)}">${escapeHtml(n.label)}</button>`)
+    .join('');
+  if (tipId) showTooltip(tipId, tipPinned);
+}
+
+el.nodeNav.addEventListener('focusin', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-node]');
+  if (b) showTooltip(b.dataset.node!, true);
+});
+el.nodeNav.addEventListener('focusout', (e) => {
+  if (!el.nodeNav.contains(e.relatedTarget as Node)) showTooltip(null);
+});
+
+function cycleNodeFocus(dir: 1 | -1) {
+  const btns = [...el.nodeNav.querySelectorAll<HTMLButtonElement>('.node-focus')];
+  if (!btns.length) return;
+  const cur = btns.findIndex((b) => b.dataset.node === tipId);
+  const next = btns[(cur + dir + btns.length) % btns.length];
+  next.focus();
+}
+
+let downAt: { x: number; y: number } | null = null;
+el.stage.addEventListener('pointermove', (e) => {
+  if (!world || tipPinned || e.pointerType === 'touch' || (e.target as HTMLElement).tagName !== 'CANVAS') return;
+  const id = world.pickNode(e.clientX, e.clientY);
+  if (id !== tipId) showTooltip(id);
+  el.stage.style.cursor = id ? 'pointer' : '';
+});
+el.stage.addEventListener('pointerleave', () => {
+  if (!tipPinned) showTooltip(null);
+});
+el.stage.addEventListener('pointerdown', (e) => {
+  downAt = { x: e.clientX, y: e.clientY };
+});
+el.stage.addEventListener('pointerup', (e) => {
+  if (!world || !downAt || (e.target as HTMLElement).tagName !== 'CANVAS') return;
+  const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5;
+  downAt = null;
+  if (moved) return;
+  const id = world.pickNode(e.clientX, e.clientY);
+  if (id && !(tipPinned && tipId === id)) showTooltip(id, true);
+  else showTooltip(null);
+});
+
 // ---------------- events ----------------
 
 el.btn.style.addEventListener('click', () => setStyle(state.style === 'drafting' ? 'anthropomorphic' : 'drafting'));
@@ -674,6 +807,12 @@ document.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement;
   const typing = t.closest('input, select, textarea');
   if (e.key === 'Escape') {
+    if (tipId) {
+      const fromNav = el.nodeNav.contains(t);
+      showTooltip(null);
+      if (fromNav) el.stage.focus();
+      return;
+    }
     if (!el.dev.hidden && el.dev.dataset.dismissable === '1') {
       el.dev.hidden = true;
       return;
@@ -714,6 +853,7 @@ document.addEventListener('keydown', (e) => {
         v: () => setStyle(state.style === 'drafting' ? 'anthropomorphic' : 'drafting'),
         w: () => setWorld(WORLDS[(WORLDS.indexOf(state.world) + 1) % WORLDS.length]),
         u: () => setUserView(!state.userView),
+        n: () => cycleNodeFocus(e.shiftKey ? -1 : 1),
         e: () => el.btn.explode.click(),
         x: () => el.btn.xray.click(),
         r: () => el.btn.reset.click(),
@@ -776,9 +916,13 @@ function mountWorld() {
   }
   world.sim.setSpeed(state.speed);
   world.sim.setPlaying(state.playing);
-  world.onTick = playbackTick;
+  world.onTick = (dt) => {
+    playbackTick(dt);
+    positionTooltip();
+  };
   world.onFirstFrame = () => showMessage('none');
   world.setScene(state.scene, true);
+  renderNodeNav();
 }
 
 function loadStoryboard(next: Storyboard, keepScene: boolean) {
@@ -880,6 +1024,18 @@ window.__mockitup = {
   setTheme,
   setWorld,
   setUserView,
+  showTooltip: (id: string | null) => showTooltip(id, true),
+  get tooltip() {
+    if (!tipId || el.tip.hidden) return null;
+    const sr = el.stage.getBoundingClientRect();
+    const r = el.tip.getBoundingClientRect();
+    return { id: tipId, pinned: tipPinned, text: (el.tip.textContent ?? '').replace(/\s+/g, ' ').trim(), x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height };
+  },
+  pickAt: (x: number, y: number) => {
+    const sr = el.stage.getBoundingClientRect();
+    return world?.pickNode(sr.left + x, sr.top + y) ?? null;
+  },
+  nodeScreen: (id: string) => world?.nodeScreen(id) ?? null,
   overlayBoxes: () => {
     const sr = el.stage.getBoundingClientRect();
     const pick = (sel: string) =>

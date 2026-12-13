@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "js-yaml": "^5.5.0",
+    "pptxgenjs": "^4.0.1",
     "three": "^0.187.0",
     "zod": "^4.6.7"
   },
@@ -32,6 +33,7 @@
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
+    "jszip": "^3.10.2",
     "playwright": "^1.66.0-alpha-2026-12-06",
     "tsup": "^9.0.0",
     "typescript": "^7.0.2",

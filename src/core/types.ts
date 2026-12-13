@@ -96,6 +96,13 @@ export interface UserSurface {
   lines: string[];
 }
 
+/** Scene-level view hints. null leaves the viewer's current setting unchanged. */
+export interface SceneView {
+  explode: boolean | null;
+  xray: boolean | null;
+  style: VisualStyle | null;
+}
+
 export interface Scene {
   index: number;
   number: number;
@@ -111,6 +118,9 @@ export interface Scene {
   callouts: Callout[];
   metrics: Metric[];
   userSurface: UserSurface | null;
+  /** Per-scene tooltip text by node id. Overrides the node description in this scene. */
+  tooltips: Record<string, string>;
+  view: SceneView;
   deltas: StateDelta[];
   script: string[];
   captions: string[];

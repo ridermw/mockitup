@@ -1,14 +1,27 @@
 import { parseArgs } from 'node:util';
-import { runBuild, runInit, runValidate } from './commands.js';
+import { runBuild, runExport, runInit, runValidate } from './commands.js';
 import { startDev } from './dev.js';
 
 const HELP = `mockitup: convert a Markdown design plan into an interactive Three.js visual narrative.
 
 Usage:
-  mockitup init [target-path] [--force]       Copy the starter plan template (default ./plan.md)
+  mockitup init [target-path] [--force] [--lexicon]
+                                              Copy the starter plan template (default ./plan.md).
+                                              --lexicon writes the mockitup lexicon template.
   mockitup validate <plan.md> [--json]        Check the plan. Exit code 1 on errors.
   mockitup dev <plan.md> [--port 4173]        Serve the viewer and reload on plan or audio edits
   mockitup build <plan.md> --out <dir>        Write a self-contained static bundle
+  mockitup export <plan.md> --format <fmt> --out <dir> [--render-frames]
+                                              Write the plan in a different format
+
+Export formats:
+  web             Self-contained viewer bundle (same as build)
+  script          Presenter cue sheet: script.md and script.json
+  audio-manifest  Narration text and SSML per scene for a text-to-speech engine
+  slides          PowerPoint deck.pptx with speaker notes
+  video           video-plan.json, frames.txt, and assemble.sh (needs ffmpeg to run).
+                  --render-frames also captures one PNG per scene (needs Playwright).
+  all             Every format, each in <dir>/<format>/
 
 Options:
   -h, --help     Show this help
@@ -27,8 +40,8 @@ export async function main(argv: string[]): Promise<number> {
   try {
     switch (command) {
       case 'init': {
-        const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: { force: { type: 'boolean', short: 'f' } } });
-        return runInit(positionals[0], { force: values.force });
+        const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: { force: { type: 'boolean', short: 'f' }, lexicon: { type: 'boolean' } } });
+        return runInit(positionals[0], { force: values.force, lexicon: values.lexicon });
       }
       case 'validate': {
         const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: { json: { type: 'boolean' } } });
@@ -40,6 +53,17 @@ export async function main(argv: string[]): Promise<number> {
         if (!positionals[0]) return usage('build requires <plan.md>');
         if (!values.out) return usage('build requires --out <dir>');
         return runBuild(positionals[0], { out: values.out });
+      }
+      case 'export': {
+        const { values, positionals } = parseArgs({
+          args: rest,
+          allowPositionals: true,
+          options: { format: { type: 'string', short: 'f' }, out: { type: 'string', short: 'o' }, 'render-frames': { type: 'boolean' } },
+        });
+        if (!positionals[0]) return usage('export requires <plan.md>');
+        if (!values.format) return usage('export requires --format <fmt>');
+        if (!values.out) return usage('export requires --out <dir>');
+        return await runExport(positionals[0], { format: values.format, out: values.out, renderFrames: values['render-frames'] });
       }
       case 'dev': {
         const { values, positionals } = parseArgs({

@@ -1,7 +1,9 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { compilePlan, formatDiagnostic, type PlanCompileResult } from '../core/index.js';
-import { templatePath, viewerDir } from './paths.js';
+import { ALL_FORMAT, EXPORTERS, EXPORT_FORMATS, isExportFormat, runAllExporters, type ExportContext, type ExportResult } from '../exporters/index.js';
+import { writeWebBundle } from '../exporters/web.js';
+import { templatePath } from './paths.js';
 
 export interface IO {
   out: (s: string) => void;
@@ -21,14 +23,14 @@ export function compileFile(planPath: string): PlanCompileResult {
 
 // ---------- init ----------
 
-export function runInit(target = 'plan.md', opts: { force?: boolean } = {}, io: IO = defaultIO): number {
+export function runInit(target = 'plan.md', opts: { force?: boolean; lexicon?: boolean } = {}, io: IO = defaultIO): number {
   const dest = path.resolve(target.endsWith('.md') ? target : path.join(target, 'plan.md'));
   if (existsSync(dest) && !opts.force) {
     io.err(`error: ${path.relative(process.cwd(), dest) || dest} already exists. Use --force to overwrite it.`);
     return 1;
   }
   mkdirSync(path.dirname(dest), { recursive: true });
-  copyFileSync(templatePath(), dest);
+  copyFileSync(templatePath(opts.lexicon), dest);
   const rel = path.relative(process.cwd(), dest) || dest;
   io.out(`Created ${rel}`);
   io.out(`Next: edit the plan, then run "mockitup validate ${rel}" and "mockitup dev ${rel}".`);
@@ -80,36 +82,7 @@ function printDiagnostics(r: PlanCompileResult, planPath: string, io: IO) {
 
 // ---------- build ----------
 
-export interface BundleOptions {
-  storyboard: unknown;
-  dev?: boolean;
-  title?: string;
-}
-
-/** Produces one self-contained index.html: viewer JS and CSS are inlined so the file also opens from disk. */
-export function renderIndexHtml(opts: BundleOptions): string {
-  const dir = viewerDir();
-  const indexPath = path.join(dir, 'index.html');
-  if (!existsSync(indexPath)) {
-    throw new Error(`Viewer bundle not found at ${indexPath}. Run "npm run build" in the mockitup package first.`);
-  }
-  let html = readFileSync(indexPath, 'utf8');
-  html = html.replace(/<script\b([^>]*)\bsrc="([^"]+)"([^>]*)><\/script>/g, (_m, _a, src: string) => {
-    const code = readFileSync(path.join(dir, src), 'utf8').replace(/<\/script/gi, '<\\/script');
-    return `<script type="module">${code}</script>`;
-  });
-  html = html.replace(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g, (_m, href: string) => {
-    const css = readFileSync(path.join(dir, href), 'utf8').replace(/<\/style/gi, '<\\/style');
-    return `<style>${css}</style>`;
-  });
-  const data = opts.storyboard
-    ? `<script id="mockitup-data" type="application/json">${JSON.stringify(opts.storyboard).replace(/</g, '\\u003c')}</script>`
-    : '';
-  const dev = opts.dev ? '<script>window.__MOCKITUP_DEV__ = true;</script>' : '';
-  html = html.replace('</head>', () => `${dev}${data}</head>`);
-  if (opts.title) html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${escapeHtml(opts.title!)} | mockitup</title>`);
-  return html;
-}
+export { renderIndexHtml, type BundleOptions } from '../exporters/web.js';
 
 export function runBuild(planPath: string, opts: { out?: string } = {}, io: IO = defaultIO): number {
   if (!existsSync(planPath)) {
@@ -123,23 +96,12 @@ export function runBuild(planPath: string, opts: { out?: string } = {}, io: IO =
     return 1;
   }
   const out = path.resolve(opts.out ?? 'mockitup-build');
-  mkdirSync(out, { recursive: true });
-  let html: string;
+  let copied: number;
   try {
-    html = renderIndexHtml({ storyboard: r.storyboard, title: r.storyboard.meta.title });
+    copied = writeWebBundle(r.storyboard, r.audioAssets, out).audioCopied;
   } catch (e) {
     io.err(`error: ${(e as Error).message}`);
     return 1;
-  }
-  writeFileSync(path.join(out, 'index.html'), html);
-  writeFileSync(path.join(out, 'storyboard.json'), JSON.stringify(r.storyboard, null, 2) + '\n');
-  let copied = 0;
-  for (const a of r.audioAssets) {
-    if (!a.exists) continue;
-    const dest = path.join(out, ...a.src.split('/'));
-    mkdirSync(path.dirname(dest), { recursive: true });
-    copyFileSync(a.absPath, dest);
-    copied++;
   }
   const rel = path.relative(process.cwd(), out) || '.';
   io.out(`Built ${rel}/index.html (${r.storyboard.scenes.length} scenes, ${copied} audio file(s)).`);
@@ -159,6 +121,59 @@ export function listFiles(dir: string): string[] {
   return out.sort();
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+// ---------- export ----------
+
+export interface ExportCommandOptions {
+  format?: string;
+  out?: string;
+  renderFrames?: boolean;
+}
+
+export function exportFormatList(): string {
+  return [...EXPORT_FORMATS, ALL_FORMAT].join(', ');
+}
+
+/** Validates the plan, then writes one export format (or all formats) into opts.out. Writes nothing if the plan has errors. */
+export async function runExport(planPath: string, opts: ExportCommandOptions = {}, io: IO = defaultIO): Promise<number> {
+  const format = opts.format ?? '';
+  if (format !== ALL_FORMAT && !isExportFormat(format)) {
+    io.err(`error: unknown export format "${format}". Use one of: ${exportFormatList()}.`);
+    return 1;
+  }
+  if (!opts.out) {
+    io.err('error: export requires --out <dir>.');
+    return 1;
+  }
+  if (!existsSync(planPath)) {
+    io.err(`error: file not found: ${planPath}`);
+    return 1;
+  }
+  const r = compileFile(planPath);
+  printDiagnostics(r, planPath, io);
+  if (!r.ok || !r.storyboard) {
+    io.err('Export stopped. Fix the errors above and run the export again.');
+    return 1;
+  }
+  const outDir = path.resolve(opts.out);
+  const ctx: ExportContext = {
+    storyboard: r.storyboard,
+    planPath: path.resolve(planPath),
+    outDir,
+    audioAssets: r.audioAssets,
+    options: { renderFrames: Boolean(opts.renderFrames) },
+    log: (s) => io.out(s),
+  };
+  let results: ExportResult[];
+  try {
+    results = format === ALL_FORMAT ? await runAllExporters(ctx) : [await EXPORTERS[format].run(ctx)];
+  } catch (e) {
+    io.err(`error: ${(e as Error).message}`);
+    return 1;
+  }
+  for (const res of results) {
+    const rel = path.relative(process.cwd(), res.outDir) || '.';
+    io.out(`Exported ${res.format} to ${rel}/ (${res.files.length} file(s)):`);
+    for (const f of res.files) io.out(`  ${f}`);
+  }
+  return 0;
 }

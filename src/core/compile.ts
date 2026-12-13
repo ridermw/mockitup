@@ -2,6 +2,7 @@ import path from 'node:path';
 import { CORE_SCHEMA, load } from 'js-yaml';
 import type { z } from 'zod';
 import { layoutNodes } from './layout.js';
+import { desugar, findDslBlock } from '../dsl/parse.js';
 import { countWords, extractBlocks, parseMarkdown, stripInlineMarkdown, toBullets, toParagraphs, bulletText } from './markdown.js';
 import type { FencedBlock, Section, SourceLine } from './markdown.js';
 import {
@@ -66,7 +67,38 @@ interface ParsedScene {
   script: string[];
 }
 
+/**
+ * Compiles a plan. A file with a ```mockitup block is a lexicon (DSL) plan: the block is desugared to
+ * canonical Markdown, and the same validator runs on it. Diagnostic lines point to the DSL source lines.
+ */
 export function compilePlan(source: string, options: CompileOptions = {}): PlanCompileResult {
+  const found = findDslBlock(source);
+  if (!found.block && found.diagnostics.length === 0) return compileMarkdownPlan(source, options);
+  const fail = (diagnostics: Diagnostic[]): PlanCompileResult => ({
+    storyboard: null,
+    diagnostics,
+    errors: diagnostics.filter((d) => d.severity === 'error'),
+    warnings: diagnostics.filter((d) => d.severity === 'warning'),
+    ok: false,
+    audioAssets: [],
+  });
+  if (!found.block) return fail(found.diagnostics);
+  const d = desugar(found.block);
+  const syntax = [...found.diagnostics, ...d.diagnostics];
+  if (syntax.length) return fail(syntax);
+  const r = compileMarkdownPlan(d.markdown, options);
+  const remap = (x: Diagnostic): Diagnostic => (x.line === undefined ? x : { ...x, line: d.lineMap[x.line - 1] ?? x.line });
+  const storyboard = r.storyboard ? { ...r.storyboard, validation: { ...r.storyboard.validation, warnings: r.storyboard.validation.warnings.map(remap) } } : null;
+  return { ...r, storyboard, diagnostics: r.diagnostics.map(remap), errors: r.errors.map(remap), warnings: r.warnings.map(remap) };
+}
+
+/** Desugars a ```mockitup block to canonical Markdown without compiling it. Returns null when the file has no block. */
+export function desugarPlan(source: string): string | null {
+  const found = findDslBlock(source);
+  return found.block ? desugar(found.block).markdown : null;
+}
+
+function compileMarkdownPlan(source: string, options: CompileOptions = {}): PlanCompileResult {
   const diags: Diagnostic[] = [];
   const err = (code: string, message: string, line?: number, section?: string) =>
     diags.push({ severity: 'error', code, message, line, section });
@@ -375,6 +407,13 @@ export function compilePlan(source: string, options: CompileOptions = {}): PlanC
 
       const metrics = checkMetrics(s.metrics, ps.blockContent, ps.blockLine, label, 'Sequence');
 
+      const tooltips: Record<string, string> = {};
+      for (const [id, t] of Object.entries(s.tooltips)) {
+        if (!nodeIds.has(id)) err('E_UNKNOWN_REF', `${label}: tooltips references unknown node "${id}".`, at(id), 'Sequence');
+        else if (nodes[id] === 'absent') err('E_CALLOUT_ABSENT', `${label}: tooltip targets node "${id}", which is absent in this scene.`, at(id), 'Sequence');
+        else tooltips[id] = t;
+      }
+
       let audio: Scene['audio'] = null;
       if (s.audio) {
         const absPath = path.resolve(audioBase, s.audio);
@@ -412,6 +451,8 @@ export function compilePlan(source: string, options: CompileOptions = {}): PlanC
         callouts,
         metrics,
         userSurface: s.user_surface ? { kind: s.user_surface.kind, title: s.user_surface.title, lines: s.user_surface.lines } : null,
+        tooltips,
+        view: { explode: s.view?.explode ?? null, xray: s.view?.xray ?? null, style: s.view?.style ?? null },
         deltas,
         script: ps.script,
         captions: ps.script.map(stripInlineMarkdown).filter(Boolean),

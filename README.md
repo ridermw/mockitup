@@ -2,6 +2,32 @@
 
 `mockitup` converts a Markdown design plan into an interactive Three.js visual narrative. Use it to explain a system change to other engineers in a design meeting or as a recorded walkthrough.
 
+`mockitup` is a lexicon and a compiler. You write the plan in a compact Mermaid-like block (```` ```mockitup ````). The compiler turns it into a site, a presenter script, a voiceover manifest, a PowerPoint deck, or a video plan.
+
+```mockitup
+world "Disk Cleanup CLI"
+status planned
+layer cli "CLI"
+layer fs "File system"
+actor user "User" @ cli
+service scanner "Scanner" @ cli : "Walks the tree and sizes each folder"
+storage disk "Disk" @ fs
+user --> scanner : "scan ~/Downloads" control
+
+scene scan "Scan the folder"
+  phase before
+  claim observed
+  state scanner=active
+  flow user->scanner active
+  callout scanner "Read only: no file moves" info
+  surface terminal "Terminal"
+    | $ cleanup scan ~/Downloads
+  say:
+    The user runs a scan. The scanner reads the tree and moves nothing.
+```
+
+The block above is a fragment. A complete plan also has `before:`, `after:`, and `constraints:`. See [docs/LEXICON.md](docs/LEXICON.md) for the full grammar.
+
 ## The idea: Before, Sequence, After
 
 A design plan often hides state changes in long text. `mockitup` shows the same plan as an ordered set of 3D scenes with callouts and a spoken script:
@@ -37,15 +63,32 @@ mockitup validate my-plan.md --json         # machine-readable diagnostics
 mockitup dev my-plan.md                     # serve the viewer on port 4173 and reload on edits
 mockitup dev my-plan.md --port 5000         # use another port
 mockitup build my-plan.md --out dist-site   # write a static bundle
+mockitup export my-plan.md --format all --out dist-media   # write every export target
 ```
 
 - `dev` keeps running when an edit breaks the plan. The browser shows an error overlay until the plan is valid again.
 - `build` writes one self-contained `index.html` with inlined JS and CSS, a `storyboard.json`, and copies of referenced audio files in `audio/`.
+- Each command reads a ```` ```mockitup ```` lexicon block or a YAML plan. The compiler detects the format.
+
+## Export targets
+
+`mockitup export <plan.md> --format <format> --out <dir>` writes one target. `--format all` writes each target to its own subfolder.
+
+| Format | Output |
+|---|---|
+| `web` | The interactive Three.js site. Same output as `build`. |
+| `script` | `script.md` and `script.json`: a presenter cue sheet with timings, callouts, metrics, and the spoken script. |
+| `audio-manifest` | `audio-manifest.json`: per-scene SSML, timing, and target audio filenames for any text-to-speech engine. |
+| `slides` | `deck.pptx`: one slide per scene with phase badges, claim stamps, callouts, metrics, a constraints slide, and speaker notes. |
+| `video` | `video-plan.json`, `frames.txt`, and `assemble.sh`. Add `--render-frames` to capture one PNG per scene with Playwright. `assemble.sh` needs `ffmpeg` only when you run it. |
+
+If a `frames/` folder exists in the slides output folder, `deck.pptx` embeds those frames.
 
 ## Examples
 
 | Plan | Description |
 |---|---|
+| [`examples/hammer-dsl/plan.md`](examples/hammer-dsl/plan.md) | The `hammer-drafting` plan in the ```` ```mockitup ```` lexicon: 325 lines instead of 739, with per-scene tooltips and `animate` camera beats. |
 | [`examples/disk-cleanup-cli/plan.md`](examples/disk-cleanup-cli/plan.md) | Starter coding-session plan: a planned CLI that scans a disk, shows a dry-run report, and moves files to quarantine after confirmation. |
 | [`examples/hammer-drafting/plan.md`](examples/hammer-drafting/plan.md) | "The Bitter Lesson Architecture": the 1-tool inner loop and evidence-gated outer loop of `ridermw/hammer`, in the Drafting style. |
 | [`examples/hammer-couriers/plan.md`](examples/hammer-couriers/plan.md) | "Follow One Command": couriers trace one command through `ridermw/hammer`, from task intake to the adoption gate. |
@@ -75,6 +118,7 @@ mockitup dev examples/disk-cleanup-cli/plan.md
 | `T` | Toggle Light and Dark theme |
 | `U` | Show or hide the User View card |
 | `W` | Cycle the visual world: paper-drafting, cyanotype-blueprint, studio-slate |
+| `N`, `Shift+N` | Focus the next or previous node and show its tooltip |
 | `Escape` | Close drawers |
 
 - **Presenter mode** shows the script panel, the baseline metrics, and the constraints.
@@ -82,11 +126,12 @@ mockitup dev examples/disk-cleanup-cli/plan.md
 - The speed selector sets `0.5x`, `1x`, or `2x`. Pause freezes the simulation.
 - The **User View** card shows what the end user sees in the current scene: the exact command, terminal output, file content, or UI text. It stays visible when you explode the layers.
 - The **Baseline** strip starts collapsed as a summary chip. Expand it to see each `## Before` metric.
+- **Node tooltips:** hover a node to see its description, current state, and incoming and outgoing flows. Click a node to pin the tooltip. Press `Escape` to close it.
 - Planned items render dashed and translucent. Observed and verified items render solid. Bottlenecks and unmeasured items use an amber-rust accent.
 
 ## Plan additions: user surfaces and visual worlds
 
-Two optional keys extend the plan format. Plans without them render as before.
+In the lexicon, use `theme <world>` and `surface <kind> "Title"`. In the YAML format, two optional keys extend the plan. Plans without them render as before.
 
 **`design_language`** (frontmatter) picks the starting visual world:
 
@@ -158,11 +203,13 @@ Codex and other harnesses: point the harness at `skills/<name>/SKILL.md`, or pas
 
 ```text
 src/core/        plan parser, validator, storyboard compiler, layout
+src/dsl/         mockitup lexicon: lexer, parser, desugarer
+src/exporters/   export targets: web, script, audio-manifest, slides, video
 src/cli/         mockitup command-line interface
 src/viewer/      Three.js viewer
 skills/          portable agent skills and their references
 examples/        example plans
-docs/            design specification
+docs/            design specification and lexicon reference
 scripts/         development scripts
 test/            tests
 DESIGN.md        visual design system
@@ -180,5 +227,6 @@ During development you can run the CLI from source: `npx tsx src/cli/index.ts va
 
 ## Design documents
 
+- [docs/LEXICON.md](docs/LEXICON.md): the ```` ```mockitup ```` lexicon grammar.
 - [DESIGN.md](DESIGN.md): colors and visual worlds, typography, 3D vocabulary, controls, and accessibility rules.
 - [Design specification](docs/superpowers/specs/2026-12-13-mockitup-design.md): plan contract, validation rules, architecture, and decisions.

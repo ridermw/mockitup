@@ -7,7 +7,9 @@ description: Use this skill when a user wants to turn coding-session design note
 
 This skill converts design notes into a `plan.md` file that `mockitup` validates and renders. The output explains a system change in three states: Before, Sequence, and After.
 
-The starter file is `references/plan-template.md`. It validates with 0 errors. Start from it.
+Write the plan in the mockitup lexicon: one ```` ```mockitup ```` block, similar to a Mermaid diagram. The starter file is `references/plan-template-dsl.md`. It validates with 0 errors. Start from it. The full grammar is in `docs/LEXICON.md` in the mockitup repository.
+
+The YAML format in `references/plan-template.md` is also supported. Both formats compile to the same storyboard and pass the same validator. Use YAML only when the user already has a YAML plan.
 
 ## Rules that do not change
 
@@ -49,11 +51,33 @@ Apply these rules to every metric in `## Before` and in every scene:
 
 ### Step 3: Author the plan
 
-Copy `references/plan-template.md` to the destination, or run `mockitup init <path>`. Then fill each section.
+Copy `references/plan-template-dsl.md` to the destination, or run `mockitup init <path> --lexicon`. Then fill each part of the block. The YAML field names below are in parentheses.
 
-1. **Layers.** Use two to four layers. Order them bottom to top (`order: 0` is the bottom). Examples: interface, services, data.
+Lexicon quick reference:
+
+```text
+world "Title"            status planned|observed|verified      theme paper-drafting|cyanotype-blueprint|studio-slate
+layer <id> "Label"                                         (first layer = top tier)
+<type> <id> "Label" @ <layer> [absent] : "Description"     (type: actor service compute storage queue)
+group <id> "Label" { a, b }
+<from> --> <to> : "Label" data|control|io|event
+before: / after planned: / constraints:                   (verify "...", constraint "...", metric ...)
+metric "Label" = 420 "ms" (observed, source: "where it was measured")
+scene <id> "Title"
+  phase before|transition|after
+  claim observed|planned|verified
+  camera focus a, b          animate explode, xray        state a=active b=added
+  flow a->b active           callout a "Short text" change
+  tooltip a "Scene-specific detail"
+  surface terminal "Title"
+    | $ exact command
+  say:
+    Spoken script, 120 words or fewer.
+```
+
+1. **Layers.** Use two to four layers. In the lexicon, declare them top to bottom. In YAML, order them bottom to top (`order: 0` is the bottom). Examples: interface, services, data.
 2. **Nodes.** Give each node a `type`: `compute`, `storage`, `service`, `queue`, or `actor`. Use one node for each real component. Write a one-line `description`.
-3. **Future components.** Set `initial_state: absent` on each node that does not exist yet. Absent nodes do not render in `before` scenes. Add them with `added` in a `transition` scene.
+3. **Future components.** Mark the node `absent` (YAML: `initial_state: absent`) on each node that does not exist yet. Absent nodes do not render in `before` scenes. Add them with `added` in a `transition` scene.
 4. **Groups.** Use a group to frame related nodes, for example a subsystem. Keep members in one layer or in adjacent layers.
 5. **Flows.** Add a flow for each real path of data, control, I/O, or events. Use `kind`: `data`, `control`, `io`, or `event`.
 6. **Scenes.** Write at least one `before` scene and one `after` scene. Put `transition` scenes between them. Show one main change per scene.
@@ -62,7 +86,8 @@ Copy `references/plan-template.md` to the destination, or run `mockitup init <pa
 9. **Script.** Write the spoken script as prose below each scene block. Use at most 120 words per scene. Each paragraph becomes one caption in Playback mode.
 10. **After.** Write the `mockitup-after` block. Its `status` must match the `claim_status` of every `after` scene. List concrete checks in `verification_criteria`: a command, an input, and an expected result.
 11. **Constraints.** Write one bullet for each risk, assumption, trade-off, and unknown.
-12. **Design language.** Optional. Set `design_language` in the frontmatter to pick the visual world. See "Design language" below.
+12. **Tooltips and camera beats.** Optional. Use `tooltip <node> "text"` to add a scene-specific detail to a node tooltip. Use `animate explode`, `xray`, or `couriers` to open a scene with a cutaway. The presenter can still change the view.
+13. **Design language.** Optional. Set `design_language` in the frontmatter to pick the visual world. See "Design language" below.
 
 ### Step 4: Validate and fix
 
@@ -99,6 +124,17 @@ Ask the user to step through the scenes. Ask these questions:
 - Do the callouts overlap or hide a node?
 
 Edit the plan, validate, and check the viewer again. When the user is satisfied, run `mockitup build <plan.md> --out <dir>` to write a static bundle.
+
+### Step 7: Export media (optional)
+
+Run `mockitup export <plan.md> --format <format> --out <dir>`:
+
+- `web`: the static site.
+- `script`: a presenter cue sheet (`script.md`, `script.json`).
+- `audio-manifest`: per-scene SSML for a text-to-speech engine.
+- `slides`: `deck.pptx` with speaker notes.
+- `video`: a video plan. Add `--render-frames` to capture scene PNGs. Run the generated `assemble.sh` with `ffmpeg` to make an mp4.
+- `all`: every target.
 
 ## User surfaces
 
@@ -159,7 +195,9 @@ Today the viewer renders only the three presets. Custom palettes beyond the pres
 - Say "we plan to", "the design adds", or "this is expected" for planned work. Do not say "now runs" or "is faster" for planned work.
 - Do not talk down to the audience. State facts and reasons.
 
-## Quick schema reference
+## Quick schema reference (YAML format)
+
+This section describes the YAML format. Each lexicon statement maps to one YAML field.
 
 ### Frontmatter
 
@@ -283,7 +321,9 @@ A bullet list. Each bullet is one risk, assumption, trade-off, or unknown.
 | `E_SCENE_PHASE_MISSING_BEFORE` | No `before` scene. | Add a `phase: before` scene first. |
 | `E_SCENE_PHASE_MISSING_AFTER` | No `after` scene. | Add a `phase: after` scene last. |
 | `E_SCENE_PHASE_ORDER` | Phases are out of order. | Order scenes as before, then transition, then after. |
-| `E_CALLOUT_ABSENT` | A callout targets an absent node, a hidden flow, or a group with no visible members. | Target a visible item, or make the target visible in that scene. |
+| `E_CALLOUT_ABSENT` | A callout or tooltip targets an absent node, a hidden flow, or a group with no visible members. | Target a visible item, or make the target visible in that scene. |
+| `E_DSL_SYNTAX` | A lexicon line does not match the grammar, or the block has no closing fence. | Read the message. It names the expected token. Check `docs/LEXICON.md`. |
+| `E_DSL_DUPLICATE` | The file has more than one ```` ```mockitup ```` block. | Keep one block per plan. |
 | `E_AFTER_MISSING` | `## After` has no `mockitup-after` block. | Add the block. |
 | `E_AFTER_INVALID` | A field in the After block is wrong or unknown. | Check `status` and `verification_criteria`. |
 | `E_AFTER_CRITERIA_EMPTY` | `verification_criteria` is empty or missing. | List at least one concrete check. |

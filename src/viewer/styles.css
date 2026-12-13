@@ -1186,3 +1186,96 @@ code {
     padding: 0 10px;
   }
 }
+
+/* Node tooltips: hover, click, or keyboard focus (N key or Tab into the node list). */
+.stage:focus {
+  outline: none;
+}
+.node-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 6;
+  width: max-content;
+  max-width: min(300px, calc(100% - 16px));
+  padding: 9px 11px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--shadow, #000) 20%, transparent);
+  pointer-events: none;
+}
+.node-tip[hidden] {
+  display: none;
+}
+.node-tip[data-pinned='1'] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.tt-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tt-label {
+  font-size: 14px;
+}
+.tt-state {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  color: var(--ink2);
+}
+.tt-state.st-active,
+.tt-state.st-added {
+  color: var(--planned);
+}
+.tt-state.st-bottleneck {
+  color: var(--risk);
+}
+.tt-meta {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ink2);
+}
+.tt-text,
+.tt-desc {
+  margin: 6px 0 0;
+}
+.tt-desc.muted {
+  color: var(--ink2);
+  font-size: 12px;
+}
+.tt-flows {
+  list-style: none;
+  margin: 7px 0 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+.tt-flow + .tt-flow {
+  margin-top: 2px;
+}
+.tt-dir {
+  display: inline-block;
+  min-width: 2.6em;
+  font-size: 10.5px;
+  color: var(--ink2);
+}
+.tt-fs {
+  font-size: 10.5px;
+  color: var(--ink2);
+}
+.tt-flow.fs-active .tt-fs {
+  color: var(--planned);
+}
+.tt-flow.fs-bottleneck .tt-fs,
+.tt-flow.fs-blocked .tt-fs {
+  color: var(--risk);
+}
