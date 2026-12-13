@@ -2,6 +2,11 @@ import { z } from 'zod';
 import {
   CAMERA_PRESETS,
   DESIGN_LANGUAGES,
+  EXPLODE_AXES,
+  PART_ACTIONS,
+  PART_SHAPES,
+  SCREEN_PRESETS,
+  STAGES,
   CLAIM_STATUSES,
   FLOW_KINDS,
   FLOW_STATES,
@@ -30,6 +35,23 @@ export const frontmatterSchema = z.strictObject({
   visual_style: enumOf(VISUAL_STYLES).optional().default('drafting'),
   design_language: enumOf(DESIGN_LANGUAGES).optional().default('paper-drafting'),
   audio_base_path: z.string().optional(),
+  stage: enumOf(STAGES).optional().default('diorama'),
+  explode_axis: enumOf(EXPLODE_AXES).optional(),
+});
+
+const num = z.number({ error: 'must be a number' });
+const triple = (what: string) => z.tuple([num, num, num], { error: `must be an [x, y, z] list of three numbers (${what})` });
+const hex = z.string({ error: 'must be a hex color' }).regex(/^#[0-9a-fA-F]{6}$/, { error: 'must be a 6-digit hex color such as "#F2A03D"' });
+
+export const partSchema = z.strictObject({
+  shape: enumOf(PART_SHAPES),
+  size: triple('width, height, depth').refine((v) => v.every((n) => n > 0), { error: 'every size value must be greater than 0' }),
+  at: triple('position'),
+  rot: triple('rotation in degrees').optional(),
+  fill: hex.optional(),
+  ink: hex.optional(),
+  screen: enumOf(SCREEN_PRESETS).optional(),
+  action: enumOf(PART_ACTIONS).optional(),
 });
 
 export const systemSchema = z.strictObject({
@@ -53,6 +75,7 @@ export const systemSchema = z.strictObject({
         initial_state: enumOf(['normal', 'absent'] as const).optional().default('normal'),
         position: z.tuple([z.number(), z.number()], { error: 'must be an [x, z] pair of numbers' }).optional(),
         description: z.string().optional().default(''),
+        part: partSchema.optional(),
       }),
       { error: 'must be a list' },
     )
@@ -130,6 +153,7 @@ export const sceneSchema = z.strictObject({
       style: enumOf(VISUAL_STYLES).optional(),
     })
     .optional(),
+  screen_preset: enumOf(SCREEN_PRESETS).optional(),
   user_surface: z
     .strictObject({
       kind: enumOf(USER_SURFACE_KINDS),

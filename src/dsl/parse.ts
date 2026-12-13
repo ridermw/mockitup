@@ -84,13 +84,34 @@ interface SceneDecl extends Src {
   say: Prose[][];
 }
 
+interface PartDecl {
+  shape: string;
+  size?: number[];
+  at?: number[];
+  rot?: number[];
+  fill?: string;
+  ink?: string;
+  screen?: string;
+  action?: string;
+}
+
 interface Program {
   meta: { key: string; value: string; line: number }[];
   scopeLine: number | null;
   scope: Prose[];
   nonGoals: Prose[];
   layers: { id: string; label: string; line: number }[];
-  nodes: { id: string; label: string; layer: string; type: string; absent: boolean; at?: [number, number]; tooltip?: string; line: number }[];
+  nodes: {
+    id: string;
+    label: string;
+    layer: string;
+    type: string;
+    absent: boolean;
+    at?: [number, number];
+    tooltip?: string;
+    part?: PartDecl;
+    line: number;
+  }[];
   groups: { id: string; label: string; members: string[]; line: number }[];
   flows: { id: string; from: string; to: string; label?: string; kind: string; line: number }[];
   beforeLine: number | null;
@@ -120,6 +141,8 @@ const META_KEYS: Record<string, string> = {
   theme: 'design_language',
   style: 'visual_style',
   audio_base: 'audio_base_path',
+  stage: 'stage',
+  explode_axis: 'explode_axis',
 };
 
 class SyntaxError_ extends Error {
@@ -360,13 +383,18 @@ function parseScene(head: RawLine, body: RawLine[], prog: Program, errors: Synta
           cc.end();
           break;
         }
+        case 'screen_preset': {
+          sc.fields.push({ key: 'screen_preset', value: cc.word('the screen preset (space-arcade, orbital-dash, signal-maze, or cartridge-art)'), line: l.no });
+          cc.end();
+          break;
+        }
         case 'audio': {
           sc.fields.push({ key: 'audio', value: cc.text('the audio file path'), line: l.no });
           cc.end();
           break;
         }
         case 'camera': {
-          const preset = cc.word('the camera preset (overview, focus, isometric, or top)');
+          const preset = cc.word('the camera preset (overview, focus, isometric, top, front, back, hero, or cutaway)');
           const focus: string[] = [];
           if (cc.isWord('focus')) cc.word('focus');
           while (!cc.done) {
@@ -602,6 +630,50 @@ function parseProgram(block: DslBlock): { prog: Program; errors: SyntaxError_[] 
         let fid = id ?? `${from}-${to}`;
         if (!id) for (let n = 2; prog.flows.some((f) => f.id === fid); n++) fid = `${from}-${to}-${n}`;
         prog.flows.push({ id: fid, from, to, label, kind, line: l.no });
+      } else if (kw === 'part') {
+        // part <id> "Label" @ <layer> shape <kind> size w,h,d at x,y,z [rot rx,ry,rz] [fill #hex] [ink #hex] [screen <preset>] [action <cmd>] [absent] [: "tooltip"]
+        c.word('part');
+        const id = c.word('the part id');
+        const label = c.str('the part label');
+        c.expectSym('@');
+        const layer = c.word('the layer id');
+        const part: PartDecl = { shape: '' };
+        const node: Program['nodes'][number] = { id, label, layer, type: 'part', absent: false, part, line: l.no };
+        const nums = (what: string, n: number): number[] => {
+          const out: number[] = [];
+          for (let k = 0; k < n; k++) {
+            if (k > 0) c.expectSym(',');
+            const v = Number(c.word(what));
+            if (!Number.isFinite(v)) c.fail(`"${what}" needs ${n} numbers separated by commas.`);
+            out.push(v);
+          }
+          return out;
+        };
+        const opts = '"shape", "size", "at", "rot", "fill", "ink", "screen", "action", "absent", or ": \\"tooltip\\""';
+        while (!c.done) {
+          if (c.sym(':')) {
+            node.tooltip = c.str('the tooltip text');
+            continue;
+          }
+          const w = c.word(opts);
+          if (w === 'shape') part.shape = c.word('the shape kind');
+          else if (w === 'size') part.size = nums('size w,h,d', 3);
+          else if (w === 'at') part.at = nums('at x,y,z', 3);
+          else if (w === 'rot') part.rot = nums('rot rx,ry,rz', 3);
+          else if (w === 'fill') part.fill = c.word('the fill color (#rrggbb)');
+          else if (w === 'ink') part.ink = c.word('the ink color (#rrggbb)');
+          else if (w === 'screen') part.screen = c.word('the screen preset');
+          else if (w === 'action') {
+            let cmd = c.word('the action (for example btn:a or dpad:up)');
+            if (c.sym(':')) cmd += ':' + c.word('the action argument');
+            part.action = cmd;
+          } else if (w === 'absent') node.absent = true;
+          else c.fail(`unexpected "${w}". Use ${opts}.`);
+        }
+        if (!part.shape) c.fail('a part needs "shape <kind>".');
+        if (!part.size) c.fail('a part needs "size w,h,d".');
+        if (!part.at) c.fail('a part needs "at x,y,z".');
+        prog.nodes.push(node);
       } else if (toks[1]?.kind === 'word' && toks[2]?.kind === 'string') {
         // Node: <type> <id> "Label" @ <layer> [absent] [at x,z] [: "tooltip"]
         if (!(NODE_TYPES as readonly string[]).includes(kw)) {
@@ -631,7 +703,7 @@ function parseProgram(block: DslBlock): { prog: Program; errors: SyntaxError_[] 
         prog.nodes.push(node);
       } else {
         throw new SyntaxError_(
-          `unknown statement "${kw}". Use world, subtitle, status, theme, style, scope, layer, a node type, group, "a --> b", before, after, constraint, or scene.`,
+          `unknown statement "${kw}". Use world, subtitle, status, theme, style, stage, explode_axis, scope, layer, a node type, part, group, "a --> b", before, after, constraint, or scene.`,
           l.no,
         );
       }
@@ -706,6 +778,18 @@ export function desugar(block: DslBlock): DesugarResult {
         if (n.absent) parts.push('initial_state: absent');
         if (n.at) parts.push(`position: [${n.at[0]}, ${n.at[1]}]`);
         if (n.tooltip !== undefined) parts.push(`description: ${q(n.tooltip)}`);
+        if (n.part) {
+          const p = n.part;
+          const pp = [`shape: ${q(p.shape)}`];
+          if (p.size) pp.push(`size: [${p.size.join(', ')}]`);
+          if (p.at) pp.push(`at: [${p.at.join(', ')}]`);
+          if (p.rot) pp.push(`rot: [${p.rot.join(', ')}]`);
+          if (p.fill !== undefined) pp.push(`fill: ${q(p.fill)}`);
+          if (p.ink !== undefined) pp.push(`ink: ${q(p.ink)}`);
+          if (p.screen !== undefined) pp.push(`screen: ${q(p.screen)}`);
+          if (p.action !== undefined) pp.push(`action: ${q(p.action)}`);
+          parts.push(`part: { ${pp.join(', ')} }`);
+        }
         emit(`  - { ${parts.join(', ')} }`, n.line);
       }
       if (prog.groups.length) {

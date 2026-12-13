@@ -1,4 +1,4 @@
-export const NODE_TYPES = ['compute', 'storage', 'service', 'queue', 'actor'] as const;
+export const NODE_TYPES = ['compute', 'storage', 'service', 'queue', 'actor', 'part'] as const;
 export const NODE_STATES = ['absent', 'normal', 'active', 'bottleneck', 'added', 'removed', 'muted'] as const;
 export const FLOW_STATES = ['hidden', 'idle', 'active', 'bottleneck', 'blocked'] as const;
 export const FLOW_KINDS = ['data', 'control', 'io', 'event'] as const;
@@ -9,7 +9,43 @@ export const VISUAL_STYLES = ['drafting', 'anthropomorphic'] as const;
 export const DESIGN_LANGUAGES = ['paper-drafting', 'cyanotype-blueprint', 'studio-slate'] as const;
 export const USER_SURFACE_KINDS = ['terminal', 'output', 'ui'] as const;
 export const USER_SURFACE_MAX_LINES = 12;
-export const CAMERA_PRESETS = ['overview', 'focus', 'isometric', 'top'] as const;
+export const CAMERA_PRESETS = ['overview', 'focus', 'isometric', 'top', 'front', 'back', 'hero', 'cutaway'] as const;
+export const STAGES = ['diorama', 'assembly'] as const;
+export const EXPLODE_AXES = ['x', 'y', 'z'] as const;
+export const PART_SHAPES = [
+  'chassis',
+  'bezel',
+  'screen',
+  'dpad',
+  'button',
+  'pill',
+  'grille',
+  'pcb',
+  'chip',
+  'ribbon',
+  'battery',
+  'slot',
+  'cartridge',
+  'plate',
+  'frame',
+  'cylinder',
+  'box',
+] as const;
+export const SCREEN_PRESETS = ['space-arcade', 'orbital-dash', 'signal-maze', 'cartridge-art'] as const;
+export const PART_ACTIONS = [
+  'dpad:up',
+  'dpad:down',
+  'dpad:left',
+  'dpad:right',
+  'btn:a',
+  'btn:b',
+  'btn:start',
+  'btn:select',
+  'cart:next',
+  'cart:prev',
+  'toggle:explode',
+  'toggle:xray',
+] as const;
 export const SEVERITIES = ['info', 'warning', 'change'] as const;
 
 export const UNMEASURED = '[UNMEASURED]';
@@ -28,6 +64,11 @@ export type DesignLanguage = (typeof DESIGN_LANGUAGES)[number];
 export type UserSurfaceKind = (typeof USER_SURFACE_KINDS)[number];
 export type CameraPreset = (typeof CAMERA_PRESETS)[number];
 export type CalloutSeverity = (typeof SEVERITIES)[number];
+export type Stage = (typeof STAGES)[number];
+export type ExplodeAxis = (typeof EXPLODE_AXES)[number];
+export type PartShape = (typeof PART_SHAPES)[number];
+export type ScreenPreset = (typeof SCREEN_PRESETS)[number];
+export type PartAction = (typeof PART_ACTIONS)[number];
 
 export interface Diagnostic {
   severity: 'error' | 'warning';
@@ -52,6 +93,22 @@ export interface SystemNode {
   position: [number, number];
   positionSource: 'explicit' | 'auto';
   description: string;
+  /** Physical part geometry. Present only on `type: part` nodes in `stage: assembly` plans. */
+  part?: PartSpec;
+}
+
+/** A physical part in an assembly stage. Units are scene units; rotation is in degrees. */
+export interface PartSpec {
+  shape: PartShape;
+  size: [number, number, number];
+  at: [number, number, number];
+  rot: [number, number, number];
+  fill: string | null;
+  ink: string | null;
+  /** Live screen preset drawn on the front face of the part. */
+  screen: ScreenPreset | null;
+  /** Viewer action that runs when the user clicks the part. */
+  action: PartAction | null;
 }
 
 export interface Group {
@@ -131,6 +188,8 @@ export interface Scene {
   /** Per-scene tooltip text by node id. Overrides the node description in this scene. */
   tooltips: Record<string, string>;
   view: SceneView;
+  /** Live screen preset for this scene. Carries forward; null uses each part's own preset. */
+  screenPreset: ScreenPreset | null;
   deltas: StateDelta[];
   script: string[];
   /** Voiceover bookmarks from `<mark:name/>` in the narration, in spoken order. */
@@ -148,6 +207,10 @@ export interface Storyboard {
     overallStatus: ClaimStatus;
     visualStyle: VisualStyle;
     designLanguage: DesignLanguage;
+    /** diorama: layered slab of service nodes. assembly: physical parts of one product. */
+    stage: Stage;
+    /** Axis along which layers separate when exploded. */
+    explodeAxis: ExplodeAxis;
     sourceFile: string;
   };
   scope: {

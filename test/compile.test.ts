@@ -22,6 +22,8 @@ describe('storyboard shape', () => {
       overallStatus: 'planned',
       visualStyle: 'drafting',
       designLanguage: 'paper-drafting',
+      stage: 'diorama',
+      explodeAxis: 'y',
       sourceFile: 'my-plan.md',
     });
     expect(sb.scope.summary[0]).toMatch(/^State the system boundary/);

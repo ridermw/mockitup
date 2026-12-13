@@ -196,6 +196,10 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
       claim(n.id, 'node');
       nodeIds.add(n.id);
       if (!layerIds.has(n.layer)) err('E_UNKNOWN_REF', `Node "${n.id}" references unknown layer "${n.layer}".`, at(`layer: ${n.layer}`), 'Scope');
+      if (n.type === 'part' && !n.part) err('E_PART_SPEC', `Node "${n.id}" has type "part" but no "part" block. Add shape, size, and at.`, at(`id: ${n.id}`), 'Scope');
+      if (n.part && n.type !== 'part') err('E_PART_SPEC', `Node "${n.id}" has a "part" block but type "${n.type}". Set type: part.`, at(`id: ${n.id}`), 'Scope');
+      if (fm && fm.stage !== 'assembly' && n.type === 'part') err('E_PART_STAGE', `Part "${n.id}" needs "stage: assembly" in the frontmatter (lexicon: "stage assembly").`, at(`id: ${n.id}`), 'Scope');
+      if (fm && fm.stage === 'assembly' && n.type !== 'part') err('E_ASSEMBLY_NODE', `Node "${n.id}" has type "${n.type}". In stage assembly, every node is a physical part. Declare it with "part" and a shape.`, at(`id: ${n.id}`), 'Scope');
     }
     for (const f of system.flows) {
       claim(f.id, 'flow');
@@ -371,6 +375,7 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
     };
 
     let prevNodes = { ...initialNodes };
+    let prevScreen: Scene['screenPreset'] = null;
     let prevFlows = resolveFlows(initialNodes, {});
 
     parsedScenes.forEach((ps, index) => {
@@ -442,6 +447,10 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
         if (!audioAssets.some((a) => a.src === src)) audioAssets.push({ src, absPath, exists });
       }
 
+      if (s.screen_preset && fm && fm.stage !== 'assembly') err('E_PART_STAGE', `${label}: screen_preset needs "stage: assembly" in the frontmatter.`, at('screen_preset'), 'Sequence');
+      const screenPreset = s.screen_preset ?? prevScreen;
+      prevScreen = screenPreset;
+
       const scriptText = ps.script.join('\n\n');
       const wordCount = countWords(scriptText);
       if (wordCount > SCRIPT_WORD_LIMIT) {
@@ -469,6 +478,7 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
         userSurface: s.user_surface ? { kind: s.user_surface.kind, title: s.user_surface.title, lines: s.user_surface.lines } : null,
         tooltips,
         view: { explode: s.view?.explode ?? null, xray: s.view?.xray ?? null, style: s.view?.style ?? null },
+        screenPreset,
         deltas,
         script: ps.script,
         cues: ps.rawCues.map((c) => ({ name: c.name, wordOffset: c.wordOffset, ratio: cueRatio(c.wordOffset, wordCount) })),
@@ -550,7 +560,7 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
 
   if (errors.length === 0 && fm && system && afterStatus) {
     const layout = layoutNodes(
-      system.nodes.map((n) => ({ id: n.id, layer: n.layer, position: n.position as [number, number] | undefined })),
+      system.nodes.filter((n) => !n.part).map((n) => ({ id: n.id, layer: n.layer, position: n.position as [number, number] | undefined })),
       system.layers,
       system.flows,
     );
@@ -564,6 +574,8 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
         overallStatus: fm.overall_status,
         visualStyle: fm.visual_style,
         designLanguage: fm.design_language,
+        stage: fm.stage,
+        explodeAxis: fm.explode_axis ?? (fm.stage === 'assembly' ? 'z' : 'y'),
         sourceFile: options.planPath ? path.basename(options.planPath) : 'plan.md',
       },
       scope: {
@@ -576,9 +588,23 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
           layer: n.layer,
           type: n.type,
           initialState: n.initial_state,
-          position: layout.positions[n.id].position,
-          positionSource: layout.positions[n.id].source,
+          position: n.part ? ([n.part.at[0], n.part.at[2]] as [number, number]) : layout.positions[n.id].position,
+          positionSource: n.part ? ('explicit' as const) : layout.positions[n.id].source,
           description: n.description,
+          ...(n.part
+            ? {
+                part: {
+                  shape: n.part.shape,
+                  size: n.part.size,
+                  at: n.part.at,
+                  rot: n.part.rot ?? [0, 0, 0],
+                  fill: n.part.fill ?? null,
+                  ink: n.part.ink ?? null,
+                  screen: n.part.screen ?? null,
+                  action: n.part.action ?? null,
+                },
+              }
+            : {}),
         })),
         groups: system.groups,
         flows: system.flows,
