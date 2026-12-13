@@ -89,7 +89,7 @@ If a `frames/` folder exists in the slides output folder, `deck.pptx` embeds tho
 | Plan | Description |
 |---|---|
 | [`examples/hammer-dsl/plan.md`](examples/hammer-dsl/plan.md) | The `hammer-drafting` plan in the ```` ```mockitup ```` lexicon: 325 lines instead of 739, with per-scene tooltips and `animate` camera beats. |
-| [`examples/pocket-arcade-decompile/plan.md`](examples/pocket-arcade-decompile/plan.md) | "Pocket Arcade, Decompiled": the Pocket Arcade site as an exploded cyanotype handheld (display, controls, mainboard with the `binjgb.wasm` emulator, power cell). Six scenes with `<mark:cue/>` voiceover marks and a pinned live console User View. |
+| [`examples/pocket-arcade-decompile/plan.md`](examples/pocket-arcade-decompile/plan.md) | "Pocket Arcade": a `stage assembly` reproduction of the Pocket Arcade cyanotype handheld. It has a live pixel screen on the console face, a clickable D-pad, A and B buttons, swappable cartridges, and a mainboard that explodes along Z. Six narrated scenes with `<mark:cue/>` voiceover marks. |
 | [`examples/disk-cleanup-cli/plan.md`](examples/disk-cleanup-cli/plan.md) | Starter coding-session plan: a planned CLI that scans a disk, shows a dry-run report, and moves files to quarantine after confirmation. |
 | [`examples/hammer-drafting/plan.md`](examples/hammer-drafting/plan.md) | "The Bitter Lesson Architecture": the 1-tool inner loop and evidence-gated outer loop of `ridermw/hammer`, in the Drafting style. |
 | [`examples/hammer-couriers/plan.md`](examples/hammer-couriers/plan.md) | "Follow One Command": couriers trace one command through `ridermw/hammer`, from task intake to the adoption gate. |
@@ -120,6 +120,7 @@ mockitup dev examples/disk-cleanup-cli/plan.md
 | `U` | Show or hide the User View card |
 | `W` | Cycle the visual world: paper-drafting, cyanotype-blueprint, studio-slate |
 | `N`, `Shift+N` | Focus the next or previous node and show its tooltip |
+| `I`, `J`, `K`, `L`, `Enter` | Assembly stage: steer the live screen and press A |
 | `Escape` | Close drawers |
 
 - **Presenter mode** shows the script panel, the baseline metrics, and the constraints.
@@ -156,6 +157,20 @@ user_surface:
 ```
 
 Use only commands, flags, paths, and output formats from a cited source. Write `[UNMEASURED]` for runtime values that nobody measured. All four example plans have a `user_surface` in each scene.
+
+### Assembly stage: reproduce a physical product
+
+Set `stage assembly` to build a product, such as a handheld console, from `part` primitives instead of a system diagram. Each part has a shape, a size, and a position. A part can carry a live `screen` and a click `action`:
+
+```text
+stage assembly
+explode_axis z
+layer display "Display & Bezel"
+part screen "Live Screen" @ display shape screen size 1.9,1.7,0.06 at 0,0.9,0.2 screen space-arcade action btn:a
+part dpad "D-Pad" @ display shape dpad size 0.7,0.7,0.14 at -0.8,-0.9,0.2 action dpad:up
+```
+
+Explode (`E`) moves the layers apart along `explode_axis`, with dashed guide rails. The live screen keeps running. Click a part with an action, or use the action bar, to steer the ship or swap the cartridge. Parts are nodes, so states, flows, callouts, tooltips, cue marks, and all truthfulness checks apply. See [`docs/LEXICON.md`](docs/LEXICON.md#assembly-stage-and-parts).
 
 ### Custom worlds with `impeccable`
 

@@ -748,6 +748,63 @@ export class World {
     return s.ok ? { x: s.x, y: s.y } : null;
   }
 
+  private hiddenAt = 0;
+  private hiddenParts = new Set<string>();
+
+  /**
+   * Assembly stage: true when other parts cover the part from the camera. The check casts rays
+   * at five points of the part face that looks to the camera. Results refresh every 150 ms.
+   */
+  private partHidden(id: string): boolean {
+    const now = performance.now();
+    if (now - this.hiddenAt > 150) {
+      this.hiddenAt = now;
+      this.hiddenParts.clear();
+      const meshes: THREE.Object3D[] = [];
+      const owner = new Map<THREE.Object3D, string>();
+      for (const v of this.nodes.values()) {
+        if (!v.part || !v.group.visible || v.cur.presence < 0.5) continue;
+        v.group.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh && o !== v.ring) {
+            meshes.push(o);
+            owner.set(o, v.node.id);
+          }
+        });
+      }
+      const ray = new THREE.Raycaster();
+      const cam = this.camera.position;
+      for (const v of this.nodes.values()) {
+        if (!v.part || v.cur.presence < 0.5) continue;
+        const [w, h, d] = v.node.part!.size;
+        const c = this.nodeCenter(v.node.id);
+        const face = cam.z >= c.z ? d / 2 : -d / 2;
+        let seen = false;
+        for (const [fx, fy] of [[0, 0], [0.4, 0.4], [-0.4, 0.4], [0.4, -0.4], [-0.4, -0.4]]) {
+          const p = new THREE.Vector3(c.x + fx * w, c.y + fy * h, c.z + face);
+          const dir = p.clone().sub(cam);
+          const dist = dir.length();
+          ray.set(cam, dir.normalize());
+          ray.far = dist + 0.05;
+          const hit = ray.intersectObjects(meshes, false)[0];
+          if (!hit || owner.get(hit.object) === v.node.id || hit.distance > dist - 0.02) {
+            seen = true;
+            break;
+          }
+        }
+        if (!seen) this.hiddenParts.add(v.node.id);
+      }
+    }
+    return this.hiddenParts.has(id);
+  }
+
+  /** Stage-pixel center of a part front face, or null. */
+  partScreenCenter(id: string): { x: number; y: number } | null {
+    const v = this.nodes.get(id);
+    if (!v?.part || !v.group.visible) return null;
+    const s = this.toScreen(this.nodeCenter(id).add(new THREE.Vector3(0, 0, v.node.part!.size[2] / 2)));
+    return s.ok ? { x: s.x, y: s.y } : null;
+  }
+
   getSettings(): WorldSettings {
     return { ...this.settings };
   }
@@ -911,7 +968,8 @@ export class World {
     for (const f of this.flows.values()) {
       const s = f.state;
       const t = f.tgt;
-      t.presence = s === 'hidden' ? 0 : 1;
+      // Assembly stage: idle flows would cross the product face, so only live flows show.
+      t.presence = s === 'hidden' || (this.assembly && s === 'idle') ? 0 : 1;
       const from = this.nodes.get(f.flow.from)!.node;
       const to = this.nodes.get(f.flow.to)!.node;
       f.dashed = s === 'blocked' || (sc.claimStatus === 'planned' && (from.initialState === 'absent' || to.initialState === 'absent'));
@@ -1365,6 +1423,7 @@ export class World {
   private nodeLabelRect(v: NodeView): Rect | null {
     const s = this.toScreen(this.nodeTop(v.node.id));
     if (v.cur.presence <= 0.5 || !s.ok) return null;
+    if (v.part && this.partHidden(v.node.id)) return null;
     const w = v.label.offsetWidth || 80;
     const h = v.label.offsetHeight || 20;
     return { x: s.x - w / 2, y: s.y - 6 - h, w, h };

@@ -93,7 +93,7 @@ Run:
 mockitup dev <plan.md>
 ```
 
-Step through the scenes with the user. Check that no roadmap item looks finished and that every number has a source. Edit, validate, and preview again. When the user is satisfied, run `mockitup build <plan.md> --out <dir>`. To share the walkthrough as a deck, a script, or a video, run `mockitup export <plan.md> --format all --out <dir>`. To time visual beats to the voiceover, add `<mark:name/>` cue marks to the scene scripts and link callouts with `cue name`. The `audio-manifest` and `video` exports write SSML marks and `captions.vtt`. The viewer Narration toggle reads the walkthrough aloud in Playback mode. See `examples/pocket-arcade-decompile/plan.md`, a decompile of a live site.
+Step through the scenes with the user. Check that no roadmap item looks finished and that every number has a source. Edit, validate, and preview again. When the user is satisfied, run `mockitup build <plan.md> --out <dir>`. To share the walkthrough as a deck, a script, or a video, run `mockitup export <plan.md> --format all --out <dir>`. To time visual beats to the voiceover, add `<mark:name/>` cue marks to the scene scripts and link callouts with `cue name`. The `audio-manifest` and `video` exports write SSML marks and `captions.vtt`. The viewer Narration toggle reads the walkthrough aloud in Playback mode. If the target is a product with a physical or visual form, use `stage assembly` and `part` primitives to reproduce it. See `examples/pocket-arcade-decompile/plan.md`, which reproduces the Pocket Arcade handheld with a live screen and clickable controls.
 
 ### Step 7: Confirm isolation
 

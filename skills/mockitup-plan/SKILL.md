@@ -165,6 +165,12 @@ Rules for truthful surfaces:
 5. For a planned tool, label the surface as planned, for example `title: "Terminal: cleanup apply (planned)"`. If the plan does not fix a prompt or message text, write `[confirmation prompt: text not final]`.
 6. Use a `#` comment line to explain a step. Keep comments short.
 
+## Assembly stage (product reproduction)
+
+Use `stage assembly` when the user wants to reproduce a physical or visual product, such as a handheld console, and not explain a system. Declare layers front to back. Declare each visible piece with `part <id> "Label" @ <layer> shape <shape> size w,h,d at x,y,z`. Add `screen <preset>` for a live pixel screen on the part face. Add `action <cmd>` to make the part clickable. Use `screen_preset` in a scene to swap the cartridge, and the `front`, `back`, `hero`, and `cutaway` camera presets. See `docs/LEXICON.md` and `examples/pocket-arcade-decompile/plan.md`.
+
+Truthfulness still applies. State in the scope and the constraints that the plan is a visual reproduction. Name what it does not copy, for example a game emulator. Write `[UNMEASURED]` for runtime values that nobody measured.
+
 ## Design language
 
 The optional frontmatter key `design_language` picks the visual world. The default is `paper-drafting`.
@@ -333,6 +339,8 @@ A bullet list. Each bullet is one risk, assumption, trade-off, or unknown.
 | `E_AFTER_CRITERIA_EMPTY` | `verification_criteria` is empty or missing. | List at least one concrete check. |
 | `E_AFTER_STATUS_MISMATCH` | An `after` scene's `claim_status` differs from the After `status`. | Make them match. Do not upgrade to `verified` without evidence. |
 | `E_OVERALL_VERIFIED` | `overall_status: verified` while some result is planned or unmeasured. | Set `overall_status: planned`, or verify and measure every result. |
+| `E_PART_SPEC` | A `part` node has no part block, or a part block is on another node type. | Give each `part` a shape, a size, and a position. Use `type: part` for nodes with a part block. |
+| `E_PART_STAGE` | A `part` or a `screen_preset` is in a plan without `stage: assembly`. | Add `stage assembly` (lexicon) or `stage: assembly` (frontmatter). |
 | `E_FILE_NOT_FOUND` | The CLI cannot find the plan file. | Check the path. |
 
 | Warning | Meaning | Action |

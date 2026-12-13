@@ -857,19 +857,25 @@ const ACTION_LABELS: Partial<Record<PartAction, [string, string]>> = {
   'btn:a': ['A', 'A button'],
   'btn:b': ['B', 'B button'],
   'btn:start': ['Start', 'Start button'],
+  'btn:select': ['Select', 'Select button'],
 };
 
 function sceneActions(): Set<PartAction> {
   const out = new Set<PartAction>();
   for (const n of sb?.scope.nodes ?? []) if (n.part?.action) out.add(n.part.action);
+  if ([...out].some((a) => a.startsWith('dpad:'))) for (const d of ['up', 'left', 'down', 'right'] as const) out.add(`dpad:${d}`);
   return out;
+}
+
+function sceneDpadId(): string | undefined {
+  return sb?.scope.nodes.find((n) => n.part?.action?.startsWith('dpad:'))?.id;
 }
 
 function runPartAction(cmd: PartAction, id?: string) {
   if (!world) return;
   if (cmd === 'toggle:explode') return toggle('explode');
   if (cmd === 'toggle:xray') return toggle('xray');
-  world.pressAction(cmd, id);
+  world.pressAction(cmd, id ?? (cmd.startsWith('dpad:') ? sceneDpadId() : undefined));
   world.screenAction(cmd);
   renderActionBar();
 }
@@ -928,8 +934,18 @@ el.stage.addEventListener('pointerup', (e) => {
   downAt = null;
   if (moved) return;
   const id = world.pickNode(e.clientX, e.clientY);
-  const act = id ? world.partAction(id) : null;
+  let act = id ? world.partAction(id) : null;
   if (id && act) {
+    if (act.startsWith('dpad:')) {
+      // One D-pad part covers four directions. The click offset from its center picks one.
+      const c = world.partScreenCenter(id);
+      const sr = el.stage.getBoundingClientRect();
+      if (c) {
+        const dx = e.clientX - sr.left - c.x;
+        const dy = e.clientY - sr.top - c.y;
+        act = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'dpad:right' : 'dpad:left') : dy > 0 ? 'dpad:down' : 'dpad:up';
+      }
+    }
     runPartAction(act, id);
     showTooltip(id);
     return;

@@ -1,249 +1,208 @@
-# Pocket Arcade, decompiled into the mockitup lexicon
+# Pocket Arcade, reproduced in the mockitup lexicon
 
-This plan decompiles the public Pocket Arcade site (`pocket.openai.chatgpt.site`) into a mockitup world. The site shows an exploded blue handheld console and plays ten cartridge games in the browser. The site does not tell the story of how its parts connect. This plan adds that story as a narrated walkthrough from start to finish.
+This plan reproduces the Pocket Arcade handheld from `pocket.openai.chatgpt.site` as an interactive 3D product page. One ```` ```mockitup ```` block declares the console as physical parts: a beveled blue shell, a live 10:9 screen, a D-pad, orange A and B buttons, Start and Select pills, a speaker grille, a mainboard with a system chip, a display ribbon, a battery, a cartridge slot, and a cartridge.
 
-All facts come from a read-only inspection of the page HTML, its inline scripts, and its style sheet. The handheld layers are a visual metaphor for the web system. Runtime values that were not measured stay `[UNMEASURED]`.
+The viewer renders the parts as one handheld. A visitor can press the 3D buttons to steer the ship on the live screen, swap cartridges, and explode the console front to back along Z. The plan also adds what the site does not have: a narrated walkthrough from the closed console to the open blueprint and back.
 
 ```mockitup
-%% Pocket Arcade: from a static product showcase to a narrated system walkthrough.
+%% Pocket Arcade: a declarative 3D reproduction with a narrated walkthrough.
 
-world "Pocket Arcade, Decompiled"
-subtitle "An exploded handheld console as a map of a single-URL browser arcade"
+world "Pocket Arcade"
+subtitle "A cyanotype handheld you can press, open, and play"
 status observed
+stage assembly
+explode_axis z
 theme cyanotype-blueprint
-style anthropomorphic
+style drafting
 
 scope:
-  This plan explains how the Pocket Arcade web page works, as observed in its public HTML, inline scripts, and style sheet. The page shows a blueprint drawing of a handheld console, a shelf of ten cartridges, and a player that runs Game Boy Color ROMs in WebAssembly.
+  This plan reproduces the look and the interaction model of the Pocket Arcade handheld: a vertical blue console drawn like a blueprint, with a live game on its screen. The visitor can press the controls, swap cartridges, and open the console to see its parts.
 
-  The four handheld layers (display, controls, mainboard, power) are a teaching metaphor. Each layer holds the web parts that do the same job as that part of a real handheld. This plan does not describe the source code of the site beyond what the page delivers to the browser.
+  The reproduction is declarative. Every part, color, and screen comes from this Markdown block. The live screen runs procedural canvas mini-games from the mockitup viewer. It does not run a Game Boy Color ROM or the binjgb WebAssembly emulator that the real site uses.
 
-  nongoal "No claims about frame rate, load time, or download size. These values were not measured."
-  nongoal "No description of the content of the ten games."
-  nongoal "No change to the Pocket Arcade site."
+  nongoal "No copy of the site HTML, scripts, images, or game ROMs."
+  nongoal "No claims about frame rate, load time, or input latency. These values were not measured."
+  nongoal "No reproduction of all ten real cartridges. The viewer ships three procedural mini-games."
 
-layer display "Display & Bezel"
-layer controls "Controls & Cartridge Slot"
-layer mainboard "Mainboard & WASM Emulator Core"
-layer power "Power Cell & Shell"
+layer display  "Display & Bezel"
+layer shell    "Front Shell & Controls"
+layer board    "Mainboard & System Chip"
+layer power    "Power Cell & Cartridge"
 
-%% Display & Bezel
-actor   visitor     "Visitor"                      @ display : "A person who opens pocket.openai.chatgpt.site in a browser."
-service showcase    "Blueprint showcase"           @ display : "The landing view: a blue drawing of a handheld console with a yellow spaceship and an orange planet on its screen."
-service lcd         "LCD frame (.p-frame)"         @ display absent : "The player screen. A canvas with pixelated image rendering and a 10:9 aspect ratio."
-service bezel       "Edition skin"                 @ display absent : "The page theme. The blueprint edition uses a #00216d player background and a 15px / 75px drafted grid."
-%% Controls & Cartridge Slot
-compute dpad        "D-pad + A/B/Start/Select"     @ controls absent : "On-screen hit buttons in the player. They send input to the emulator."
-storage shelf       "Cartridge shelf (10 carts)"   @ controls absent : "A 3D CSS shelf of ten cartridges with a perspective of 1550px. A selected cartridge spins under a loupe."
-service router      "Single-URL view router"       @ controls absent : "Keeps the room, the library, and the game in history.state at one URL. Views match #/blueprint, /library, and /play/1 to /play/10."
-%% Mainboard & WASM Emulator Core
-compute emulator    "binjgb.wasm emulator"         @ mainboard absent : "A WebAssembly Game Boy Color emulator. The page preloads @engine/binjgb.wasm on play URLs."
-storage rom         "Cartridge ROM (.gbc)"         @ mainboard absent : "The game image. The page preloads @engine/pocket-411e50c17c51.gbc on play URLs."
-storage cache       "ARCADE_BINARY fetch cache"    @ mainboard absent : "Caches same-origin .bin, .gbc, and .wasm files. Serves application/wasm. Evicts and reloads an asset after a failure."
-%% Power Cell & Shell
-service host        "Static page + run/ modules"   @ power : "One HTML page that loads run/arcade, run/blueprint, and run/play script modules."
-service editions    "Edition loader (5 worlds)"    @ power absent : "Five visual editions: vector, blueprint, spectrum, peel, and night. Each has its own loader colors."
+%% Display & Bezel (front)
+part bezel   "Bezel"        @ display shape bezel  size 2.7,2.6,0.08 at 0,1.2,0.42 fill #0E2A5C : "Recessed dark frame around the screen, with corner ticks and a POCKET mark."
+part screen  "Live Screen"  @ display shape screen size 1.9,1.71,0.05 at 0,1.38,0.4 screen space-arcade action btn:a : "A 160 by 144 pixel canvas on the console face. Press A to fire."
 
-group handheld-front "Front of the handheld" { lcd, bezel, dpad }
-group emulator-core "Emulator core" { emulator, rom, cache }
+%% Front Shell & Controls
+part chassis "Front Shell"  @ shell shape chassis size 3.2,5.3,0.9 at 0,0,-0.1 fill #3D6FB8 : "Beveled handheld casing with a raised lip on the front face."
+part dpad    "D-Pad"        @ shell shape dpad    size 0.95,0.95,0.12 at -0.82,-0.95,0.42 fill #10264F action dpad:up : "Click an arm of the cross to steer the ship. Keys: I, J, K, L."
+part btn-a   "A Button"     @ shell shape button  size 0.46,0.46,0.12 at 1.0,-0.72,0.42 fill #F28C38 action btn:a : "Fires a pulse on the live screen. Key: Enter."
+part btn-b   "B Button"     @ shell shape button  size 0.46,0.46,0.12 at 0.42,-1.08,0.42 fill #F28C38 action btn:b : "Boosts the ship for one second."
+part start   "Start"        @ shell shape pill    size 0.5,0.16,0.06 at 0.3,-1.95,0.4 rot 0,0,-25 fill #10264F action btn:start : "Loads the next cartridge."
+part select  "Select"       @ shell shape pill    size 0.5,0.16,0.06 at -0.35,-1.95,0.4 rot 0,0,-25 fill #10264F action btn:select : "Loads the next cartridge."
+part grille  "Speaker"      @ shell shape grille  size 0.8,0.7,0.04 at 1.0,-2.05,0.38 : "Diagonal speaker slots in the shell."
 
-visitor  --> showcase : "Opens the page" control
-host     --> showcase : "HTML + run/blueprint module" data
-visitor  --> router   : "Picks a cartridge" control
-router   --> shelf    : "#/blueprint/library" control
-shelf    --> rom      : "Cartridge choice" data
-router   --> lcd      : "#/blueprint/play/N" control
-cache    --> emulator : "binjgb.wasm (application/wasm)" io
-rom      --> emulator : "ROM bytes" io
-host     --> cache    : "Same-origin fetch" io
-dpad     --> emulator : "Button input" event
-emulator --> lcd      : "Video frames" data
-editions --> bezel    : "Edition colors + grid" data
-host     --> editions : "Edition choice" control
+%% Mainboard & System Chip
+part pcb     "Mainboard"    @ board shape pcb     size 2.9,4.8,0.08 at 0,-0.1,-0.25 : "Circuit board with bus traces, vias, test pads, and gold contacts."
+part soc     "System Chip"  @ board shape chip    size 0.85,0.85,0.08 at 0.25,0.55,-0.17 : "The system chip. It reads input and the cartridge, then draws frames."
+part ribbon  "Display Ribbon" @ board shape ribbon size 1.1,0.55,0.03 at -0.6,1.95,-0.18 : "Flex cable from the mainboard to the screen."
+part slot    "Cartridge Slot" @ board shape slot  size 2.0,0.32,0.3 at 0,2.25,-0.42 : "Edge connector for the cartridge."
+
+%% Power Cell & Cartridge (back)
+part battery "Battery"      @ power shape battery   size 2.2,1.5,0.16 at 0,-1.3,-0.5 : "Flat lithium cell."
+part cart    "Cartridge"    @ power shape cartridge size 1.9,2.1,0.24 at 0,2.25,-0.48 action cart:next : "Click to swap the cartridge. The sticker and the screen change together."
+
+group controls "Controls" { dpad, btn-a, btn-b, start, select }
+group display-stack "Display stack" { bezel, screen }
+
+dpad    --> soc    : "Direction input" control
+btn-a   --> soc    : "Fire" event
+btn-b   --> soc    : "Boost" event
+cart    --> slot   : "Game data" io
+slot    --> soc    : "Cartridge bus" io
+soc     --> ribbon : "Frames" data
+ribbon  --> screen : "Pixels" data
+battery --> pcb    : "Power" io
 
 before:
-  The baseline is the site as a visitor sees it today. The landing view is a strong product showcase: a blue exploded drawing of a handheld console. The page plays real games. But no part of the page explains how the drawing, the shelf, the router, and the emulator connect.
+  The baseline is the Pocket Arcade site as a visitor sees it. A blue blueprint handheld fills the page, and its screen plays a game. The console is a strong product showcase. It does not walk a visitor through its parts or tell one story from start to finish.
 
-  A visitor can play. A visitor cannot follow the system from the first click to the running game. That is the gap this plan fills.
-
-  metric "Cartridge games on the shelf" = 10 "games" (observed, source: "Page meta description: Explore the handheld console and play ten cartridge games.")
-  metric "Narrated system walkthroughs on the site" = 0 "walkthroughs" (observed, source: "Read-only inspection of the page HTML and inline scripts")
+  metric "Cartridge games on the real site" = 10 "games" (observed, source: "Page meta description of pocket.openai.chatgpt.site: Explore the handheld console and play ten cartridge games.")
+  metric "Narrated walkthroughs on the real site" = 0 "walkthroughs" (observed, source: "Read-only inspection of the page HTML and inline scripts")
   metric "Time to first playable frame" = [UNMEASURED] "s" (unmeasured)
 
-scene static-showcase "A Showcase Without a Story"
+scene closed "The Closed Handheld"
   phase before
   claim observed
   duration 30
-  camera overview focus visitor, showcase, host
-  state visitor=active showcase=bottleneck
-  flow visitor->showcase active
-  flow host->showcase active
-  callout showcase "A drawing with no system story" warning cue no-story
-  callout host "One page, three run/ modules" info cue one-page
-  metric "Narrated system walkthroughs on the site" = 0 "walkthroughs" (observed, source: "Read-only inspection of the page HTML and inline scripts")
-  surface ui "pocket.openai.chatgpt.site"
-    | Pocket Arcade
-    | [blue handheld console drawing]
-    | Screen: a yellow spaceship and an orange planet
-    | Explore the handheld console and play ten cartridge games.
+  camera hero
+  state screen=active chassis=active
+  callout screen "Live game on the console face" info cue live
+  callout chassis "A showcase with no guided story" warning cue no-story
+  metric "Narrated walkthroughs on the real site" = 0 "walkthroughs" (observed, source: "Read-only inspection of the page HTML and inline scripts")
   say:
-    This is Pocket Arcade as a visitor first sees it. <mark:one-page/>One page loads a few script modules and draws a blue handheld console.
+    This is the handheld, closed. <mark:live/>The screen is live. A yellow ship flies past an orange planet, and you can steer it right now.
 
-    The drawing is clear and the games are real. <mark:no-story/>But the page does not explain the system. A visitor cannot see how a click becomes a running game. The next scenes open the handheld, one layer at a time.
+    <mark:no-story/>A product page like this one shows the object well. It does not tell you how the parts fit together. This walkthrough opens the console, one layer at a time.
 
-scene casing-bezel "The Casing and the Bezel"
+scene face "Front Casing, Bezel and Live Display"
   phase transition
   claim observed
-  duration 34
-  camera focus lcd, bezel
-  tooltip lcd "A canvas in .p-frame. Pixelated rendering keeps the Game Boy pixels sharp at any size."
-  tooltip bezel "The blueprint edition paints the player #00216d with a 15px and 75px grid."
-  state showcase=muted lcd=added bezel=added visitor=active
-  flow visitor->showcase idle
-  flow host->showcase idle
-  callout lcd "Pixelated canvas, 10:9 aspect" change cue screen
-  callout bezel "Blueprint skin: #00216d + drafted grid" change cue skin
-  metric "LCD aspect ratio" = "10:9" (observed, source: "Site style sheet: .p-frame aspect-ratio")
-  surface ui "Player screen (blueprint edition)"
-    | [LCD frame: 10:9 canvas, pixelated]
-    | Background #00216d with a 15px / 75px grid
-    | Font: Arcade Sans (Inter Tight)
+  duration 32
+  camera front focus bezel, screen
+  state bezel=active screen=active chassis=normal
+  tooltip screen "160 by 144 pixels, drawn on a canvas texture on the front face of the part."
+  callout bezel "Recessed bezel with registration ticks" change cue bezel
+  callout screen "10:9 display keeps running" info cue ratio
+  metric "Screen aspect ratio" = "10:9" (observed, source: "Site style sheet: .p-frame aspect-ratio")
   say:
-    The first layer is the display and the bezel. <mark:screen/>The screen is a canvas inside a frame with a ten to nine aspect ratio. Pixelated rendering keeps each game pixel sharp.
+    The first layer is the face. <mark:bezel/>A dark bezel sits in the beveled shell and frames the screen.
 
-    <mark:skin/>The bezel is the edition skin. In the blueprint edition, the player has a deep blue background and a drafted grid, like a technical drawing.
+    <mark:ratio/>The screen has a ten to nine ratio, like the original handheld. The game keeps running while we look.
 
-scene cartridge-runtime "A Live Cartridge and the WASM Runtime"
+scene controls "Tactile Controls and the Signal Path"
   phase transition
   claim observed
-  duration 40
-  camera focus router, shelf, rom, emulator, cache
-  tooltip router "A single URL. history.state.view holds #/blueprint, /library, or /play/1 to /play/10. cleanAddress removes the hash."
-  tooltip emulator "binjgb compiled to WebAssembly. It runs the Game Boy Color ROM in the browser."
-  tooltip cache "ARCADE_BINARY: a fetch cache for .bin, .gbc, and .wasm. It retries a failed asset."
-  state router=added shelf=added rom=added emulator=added cache=added lcd=normal bezel=normal visitor=active
-  flow visitor->router active
-  flow router->shelf active
-  flow shelf->rom active
-  flow host->cache active
-  flow cache->emulator active
-  flow rom->emulator active
-  callout router "One URL holds room, library, game" change cue router
-  callout emulator "binjgb.wasm preloaded on play URLs" change cue wasm
-  callout cache "Evicts and reloads a failed asset" info cue cache
-  metric "Cartridge games on the shelf" = 10 "games" (observed, source: "Page meta description")
-  metric "WASM emulator download size" = [UNMEASURED] "KB" (unmeasured)
-  surface ui "Cartridge shelf"
-    | #/blueprint/library
-    | [10 cartridges on a 3D shelf, one spins under the loupe]
-    | > select cartridge 1
-    | #/blueprint/play/1
-    | preload: @engine/binjgb.wasm, @engine/pocket-411e50c17c51.gbc
+  duration 36
+  camera focus dpad, btn-a, btn-b, soc
+  state dpad=active btn-a=active btn-b=active soc=active bezel=normal
+  flow dpad->soc active
+  flow btn-a->soc active
+  flow btn-b->soc active
+  flow soc->ribbon active
+  flow ribbon->screen active
+  callout controls "Press the D-pad, A, or B" change cue press
+  callout dpad->soc "Input travels to the system chip" info cue signal
+  callout ribbon->screen "Frames return to the screen" info cue frames
+  surface ui "Try it"
+    | Click the D-pad arms, or press I, J, K, L
+    | Click A, or press Enter, to fire
+    | Click B to boost
   say:
-    The visitor picks a cartridge from a shelf of ten. <mark:router/>The router keeps the room, the library, and the game in the browser history at one address.
+    Now the controls. <mark:press/>Click an arm of the D-pad and the ship moves. Click A and it fires.
 
-    <mark:wasm/>On a play address, the page preloads the WebAssembly emulator and the cartridge ROM. <mark:cache/>A small fetch cache serves these files. If an asset fails, the cache removes it and loads it again.
+    <mark:signal/>Each press travels down to the system chip. <mark:frames/>The chip draws a new frame and sends it up the ribbon to the screen.
 
-scene exploded-io "The Exploded Mainboard and Its I/O Flows"
+scene exploded "Exploded Mainboard and Blueprint Cutaway"
   phase transition
   claim observed
   duration 40
-  camera isometric focus dpad, emulator, lcd, rom
+  camera cutaway
   animate explode
-  tooltip dpad "Hit buttons for the D-pad, A, B, Start, and Select."
-  state dpad=added emulator=active lcd=active router=normal shelf=normal cache=normal
-  flow visitor->router idle
-  flow router->shelf idle
-  flow router->lcd active
-  flow dpad->emulator active
-  flow rom->emulator active
-  flow emulator->lcd active
-  flow cache->emulator idle
-  flow host->cache idle
-  callout dpad "Input: D-pad, A, B, Start, Select" change cue input
-  callout emulator "ROM in, frames out" info cue loop
-  callout lcd "Frames drawn to the canvas" info cue frames
+  state pcb=active soc=active ribbon=active dpad=normal btn-a=normal btn-b=normal
+  flow dpad->soc idle
+  flow btn-a->soc idle
+  flow btn-b->soc idle
+  flow soc->ribbon active
+  flow ribbon->screen active
+  flow battery->pcb active
+  callout pcb "Traces, vias, and gold contacts" change cue board
+  callout soc "System chip" info cue chip
+  callout battery "Flat cell powers the board" info cue power
+  metric "Assembly layers" = 4 "layers" (observed, source: "This plan: display, shell, board, power")
   metric "Frame time" = [UNMEASURED] "ms" (unmeasured)
-  metric "Input latency" = [UNMEASURED] "ms" (unmeasured)
-  surface output "Game loop (cartridge 1)"
-    | input  : D-pad / A / B / Start / Select
-    | core   : binjgb.wasm + pocket-411e50c17c51.gbc
-    | output : canvas frames in .p-frame
-    | frame time: [UNMEASURED] ms | input latency: [UNMEASURED] ms
   say:
-    Now the layers come apart. <mark:input/>The buttons on the front send input down to the emulator on the mainboard.
+    The console comes apart along its depth. Dashed rails keep each layer aligned. <mark:board/>Behind the shell is the mainboard, with its traces and contacts.
 
-    <mark:loop/>The emulator reads the ROM, runs the game, and makes frames. <mark:frames/>The frames go up to the screen canvas. The user view at the left stays pinned while the layers explode. We did not measure frame time or input latency.
+    <mark:chip/>The system chip sits at the center. <mark:power/>Behind the board, a flat cell powers everything. The screen stays live in front. We did not measure frame time.
 
-scene edition-worlds "Five Edition Worlds"
+scene cartridge "Cartridge Bay and Swappable Editions"
   phase transition
   claim observed
   duration 34
-  camera focus editions, bezel, host
-  animate assemble
-  tooltip editions "vector, blueprint, spectrum, peel, night. Each edition has its own loader colors."
-  state editions=added bezel=active dpad=normal emulator=normal lcd=normal
-  flow dpad->emulator idle
-  flow emulator->lcd idle
-  flow router->lcd idle
-  flow host->editions active
-  flow editions->bezel active
-  callout editions "5 editions, one machine" change cue editions
-  callout bezel "Blueprint: #e7f1ff on #022475" info cue blueprint
-  metric "Visual editions" = 5 "editions" (observed, source: "Inline loader styles for vector, blueprint, spectrum, peel, night")
-  surface output "Edition loader colors"
-    | vector    : #73ff95 on #010503
-    | blueprint : #e7f1ff on #022475
-    | peel      : #ffdb24 on #00778b
-    | night     : #ffcf88 on #100b09
-    | spectrum  : [colors not inspected]
+  camera back focus cart, slot, battery
+  screen_preset orbital-dash
+  state cart=active slot=active pcb=normal ribbon=normal
+  flow cart->slot active
+  flow slot->soc active
+  flow battery->pcb idle
+  callout cart "Click to swap cartridges" change cue swap
+  callout slot "Edge connector" info cue slot
+  metric "Mini-games in this reproduction" = 3 "games" (observed, source: "src/viewer/live-screen.ts CARTRIDGES: Space Arcade, Orbital Dash, Signal Maze")
   say:
-    The same machine wears five skins. <mark:editions/>The page defines vector, blueprint, spectrum, peel, and night editions.
+    Turn the console around. <mark:swap/>The cartridge sits at the back. Click it and a new game loads. The sticker and the screen change together.
 
-    <mark:blueprint/>The blueprint edition uses pale blue ink on deep blue paper. The world selector in this viewer uses the same idea: one system, several visual worlds.
+    <mark:slot/>The cartridge plugs into an edge connector on the board. Press W to change the edition of the whole console: cyanotype, paper, or slate.
 
-scene narrated-walkthrough "A Narrated Walkthrough, Exported"
+scene product "Interactive Product with a Guided Walkthrough"
   phase after
   claim observed
-  duration 40
-  camera overview
-  animate assemble
-  state visitor=active showcase=normal router=active emulator=active lcd=active editions=normal bezel=normal
-  flow visitor->showcase active
-  flow visitor->router active
-  flow router->lcd active
-  flow emulator->lcd active
-  flow dpad->emulator active
-  flow editions->bezel idle
-  callout visitor "From first click to running game" change cue story
-  callout emulator-core "One story across all 4 layers" info cue layers
-  metric "Narrated system walkthroughs" = 1 "walkthrough" (observed, source: "This plan; mockitup export --format audio-manifest writes per-scene SSML and captions.vtt")
+  duration 36
+  camera hero
+  animate explode
+  screen_preset space-arcade
+  state screen=active soc=active cart=normal slot=normal
+  flow cart->slot idle
+  flow slot->soc idle
+  flow dpad->soc active
+  flow soc->ribbon active
+  flow ribbon->screen active
+  callout screen "Play, open, and listen" change cue play
+  callout display-stack "One plan, all four layers" info cue plan
+  metric "Narrated walkthroughs" = 1 "walkthrough" (observed, source: "This plan; mockitup export --format audio-manifest writes SSML and captions.vtt")
   metric "Export targets" = 5 "formats" (observed, source: "mockitup export --format web, script, audio-manifest, slides, video")
-  surface terminal "Terminal: mockitup"
-    | $ mockitup validate examples/pocket-arcade-decompile/plan.md
-    | $ mockitup export examples/pocket-arcade-decompile/plan.md --format all --out out/pocket
-    | Exported web, script, audio-manifest, video, slides to out/pocket/
   say:
-    <mark:story/>This is the missing story. A visitor opens the page, picks a cartridge, and the router opens the player. The emulator runs the ROM and draws frames. The edition skin paints the result.
+    <mark:play/>This is the end state. You can orbit the console, press its buttons, swap cartridges, and open it.
 
-    <mark:layers/>One plan now describes all four layers. The same plan exports a web walkthrough, a script, a voice manifest with captions, a slide deck, and a video plan.
+    <mark:plan/>One Markdown plan describes every part and every scene. The same plan exports a web page, a script, a voice manifest with captions, a slide deck, and a video plan.
 
 after observed:
   verify "`mockitup validate examples/pocket-arcade-decompile/plan.md` reports 0 errors."
-  verify "`mockitup export examples/pocket-arcade-decompile/plan.md --format all --out out/pocket` writes the web bundle, script.md, audio-manifest.json, captions.vtt, deck.pptx, and video-plan.json."
-  verify "In Playback mode with Narration on, the viewer reads each scene and highlights the callout linked to the current cue."
-  verify "Every fact in the plan matches the public page HTML, inline scripts, or style sheet of pocket.openai.chatgpt.site."
+  verify "`mockitup export examples/pocket-arcade-decompile/plan.md --format all --out out/pocket` writes every export target."
+  verify "In the viewer, clicking the 3D D-pad, A, B, or cartridge changes the live screen state."
+  verify "Explode moves the front layers to +Z and the back layers to -Z, with dashed alignment rails."
 
-  The end state is one Markdown plan that turns the Pocket Arcade page into a narrated system walkthrough. It covers the showcase, the screen and the skin, the router and the cartridge shelf, the WebAssembly emulator and its cache, the input and output loop, and the five editions.
+  The end state is one Markdown plan that renders an interactive 3D reproduction of the Pocket Arcade handheld, plus a narrated walkthrough of its parts from the closed console to the exploded blueprint.
 
   Truth boundary:
-  - Observed: the page structure, the router views, the preloaded engine files, the cache behavior, the player frame, the controls, and the edition colors.
-  - Unmeasured: load time, download size, frame time, and input latency.
+  - Observed: the console shape, the blue blueprint style, the 10:9 screen, and the ten cartridges on the real site.
+  - Reproduced: the parts and the mini-games are procedural mockitup geometry and canvas drawings.
+  - Unmeasured: load time and frame time.
 
 constraints:
-  constraint "The handheld layers are a metaphor. The site is a web page, not hardware."
-  constraint "All facts come from a read-only inspection of the public page. No source repository of the site was read."
-  constraint "The spectrum edition colors were not inspected. The plan names the edition only."
+  constraint "This plan reproduces the look of pocket.openai.chatgpt.site. It does not copy site assets, scripts, or ROMs."
+  constraint "The live screen runs procedural canvas mini-games, not a Game Boy Color ROM in the binjgb WebAssembly emulator."
+  constraint "The internal parts (mainboard, chip, ribbon, battery, slot) are an illustration of a handheld. They are not a teardown of real hardware."
   constraint "Runtime performance values are `[UNMEASURED]`. Measure them in a browser before you claim them."
   constraint "This plan is not affiliated with the Pocket Arcade site."
 ```

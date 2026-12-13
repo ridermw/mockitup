@@ -162,7 +162,7 @@ describe('export: audio-manifest', () => {
     const vtt = readFileSync(path.join(out, 'captions.vtt'), 'utf8');
     expect(vtt.startsWith('WEBVTT\n')).toBe(true);
     expect(vtt).not.toContain('<mark');
-    expect(vtt).toContain(`--> ${'00:03:38.000'}`);
+    expect(vtt).toContain(`--> ${'00:03:28.000'}`);
   });
 
   it('escapes XML and adds a break between paragraphs', () => {

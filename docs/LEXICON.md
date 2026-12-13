@@ -40,6 +40,8 @@ The compiler desugars the block into the canonical YAML plan format (see `skills
 | `theme <t>` | `meta.designLanguage` | `paper-drafting`, `cyanotype-blueprint`, `studio-slate` |
 | `style <s>` | `meta.visualStyle` | `drafting`, `anthropomorphic` |
 | `audio_base "path"` | `meta.audioBasePath` | Folder for scene audio files. |
+| `stage <s>` | `meta.stage` | `diorama` (default), `assembly` |
+| `explode_axis <a>` | `meta.explodeAxis` | `y`, `z`, `x`. Default `y` for `diorama`, `z` for `assembly`. |
 
 ## Scope
 
@@ -64,6 +66,27 @@ group <id> "Label" { <node>, <node>, ... }
 - `at x,z` pins the node position on its layer. Without it, the auto-layout places the node.
 - The text after `:` is the node description. The viewer shows it in the node tooltip.
 - The flow kind defaults to `data`. The flow id defaults to `<from>-<to>`. Use `as <flowId>` only when two flows join the same nodes.
+
+## Assembly stage and parts
+
+Use `stage assembly` to reproduce a physical product, such as a handheld console, instead of a system diagram. The viewer removes the diorama slab and floor plates. It shows the parts on a drafted backdrop. Explode (`E`) moves each layer along `explode_axis`, and dashed guide rails keep the layers aligned.
+
+```text
+stage assembly
+explode_axis z
+layer display "Display & Bezel"
+layer shell "Front Shell & Controls"
+part <id> "Label" @ <layer> shape <shape> size w,h,d at x,y,z [rot rx,ry,rz] [fill #hex] [ink #hex] [screen <preset>] [action <cmd>] [absent] [: "Tooltip text"]
+```
+
+- Declare layers from front to back. On the `z` axis, the first layer moves forward and the last layer moves back when the assembly explodes.
+- A `part` is a node of type `part`. All node rules apply to it: `state`, `flow`, `callout`, `tooltip`, `camera focus`, groups, and validation.
+- `shape` values: `chassis`, `bezel`, `screen`, `dpad`, `button`, `pill`, `grille`, `pcb`, `chip`, `ribbon`, `battery`, `slot`, `cartridge`, `plate`, `frame`, `cylinder`, `box`.
+- `size` and `at` are in scene units. `rot` is in degrees.
+- `screen <preset>` draws a live 160x144 pixel screen on the front face of the part. Presets: `space-arcade`, `orbital-dash`, `signal-maze`, `cartridge-art`. The screen pauses when the simulation pauses.
+- `action <cmd>` makes the part clickable. A click presses the part and sends the command to the live screen. Commands: `dpad:up`, `dpad:down`, `dpad:left`, `dpad:right`, `btn:a`, `btn:b`, `btn:start`, `btn:select`, `cart:next`, `cart:prev`, `toggle:explode`, `toggle:xray`. A click on a `dpad` part picks the direction from the click position.
+- When a plan has a live screen or an action, the viewer shows an action bar with the cartridges and the buttons. The keys `I`, `J`, `K`, `L` steer and `Enter` presses A.
+- `part` is valid only in `stage assembly` plans.
 
 ## Before, After, Constraints
 
@@ -104,13 +127,14 @@ scene <id> "Title"
   claim observed|planned|verified
   duration 30
   audio "scene-01.mp3"
-  camera overview|focus|isometric|top [focus] <node>, <node>
+  camera overview|focus|isometric|top|front|back|hero|cutaway [focus] <node>, <node>
   animate explode|assemble|xray|solid|couriers|drafting[, ...]
   state <node>=<state> <node>=<state> ...
   flow <from>-><to> <state>
   flow <flowId> <state>
   callout <target> "Text" [info|warning|change] [cue <name>]
   tooltip <node> "Text for this scene"
+  screen_preset space-arcade|orbital-dash|signal-maze|cartridge-art
   metric "Label" = <value> ["unit"] (<status>[, source: "..."])
   surface terminal|output|ui "Title"
     | first line the user sees
@@ -126,6 +150,8 @@ Scene statements:
 - `callout` targets a node, a group, or a flow (`a->b`). A callout on an absent node gives `E_CALLOUT_ABSENT`. Use 4 callouts or fewer per scene.
 - `tooltip` overrides the node description for this scene only. A tooltip on an unknown node gives `E_UNKNOWN_REF`. A tooltip on an absent node gives `E_CALLOUT_ABSENT`.
 - `animate` sets the camera beats for the scene. `explode` and `assemble` set the layer spacing. `xray` and `solid` set the fill opacity. `couriers` and `drafting` set the visual style. The viewer applies these when the scene opens. The presenter can still change them with `E`, `X`, and `V`.
+- `screen_preset` switches every live screen to that preset when the scene opens, for example to show a cartridge swap.
+- `front`, `back`, `hero`, and `cutaway` camera presets suit the assembly stage. `hero` is a three-quarter front view. `cutaway` is an angled view of the exploded layers.
 - `surface` pins the end-user view (12 lines or fewer). It stays visible when the layers explode.
 - `say:` is the spoken script. Keep it at 120 words or fewer per scene. A single-line form is also valid: `say "Text."`.
 
@@ -161,6 +187,7 @@ The lexicon uses the same rules as the YAML format:
 - The `after` status must match the `claim` of each `phase after` scene.
 - `status verified` requires `after verified`, and each `after` scene must claim `verified`.
 - An unknown id in `state`, `flow`, `callout`, `tooltip`, or `camera focus` gives `E_UNKNOWN_REF`.
+- A `part` or a `screen_preset` without `stage assembly` gives `E_PART_STAGE`.
 
 See the error table in `skills/mockitup-plan/SKILL.md` for each code and its fix.
 

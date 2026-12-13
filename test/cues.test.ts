@@ -122,23 +122,29 @@ describe('WebVTT captions', () => {
 describe('pocket-arcade-decompile example', () => {
   const r = compile(readFileSync(POCKET, 'utf8'));
 
-  it('validates with zero errors and uses the cyanotype world with couriers', () => {
+  it('validates with zero errors and reproduces the handheld on the assembly stage', () => {
     expect(r.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
     const sb = r.storyboard!;
     expect(sb.meta.designLanguage).toBe('cyanotype-blueprint');
-    expect(sb.meta.visualStyle).toBe('anthropomorphic');
-    expect(sb.scope.layers.map((l) => l.label)).toEqual(['Power Cell & Shell', 'Mainboard & WASM Emulator Core', 'Controls & Cartridge Slot', 'Display & Bezel']);
+    expect(sb.meta.visualStyle).toBe('drafting');
+    expect(sb.meta.stage).toBe('assembly');
+    expect(sb.meta.explodeAxis).toBe('z');
+    expect(sb.scope.layers.map((l) => l.label)).toEqual(['Power Cell & Cartridge', 'Mainboard & System Chip', 'Front Shell & Controls', 'Display & Bezel']);
     expect(sb.scenes.map((s) => s.phase)).toEqual(['before', 'transition', 'transition', 'transition', 'transition', 'after']);
+    const parts = new Map(sb.scope.nodes.filter((n) => n.part).map((n) => [n.id, n.part!]));
+    expect(parts.get('screen')?.screen).toBe('space-arcade');
+    expect(parts.get('cart')?.action).toBe('cart:next');
+    expect(parts.get('dpad')?.shape).toBe('dpad');
   });
 
-  it('gives every scene a pinned user surface, cues, and cue-linked callouts', () => {
+  it('gives every scene cues and cue-linked callouts, and pins a user surface on the controls scene', () => {
     for (const s of r.storyboard!.scenes) {
-      expect(s.userSurface, s.id).not.toBeNull();
       expect(s.cues.length, s.id).toBeGreaterThan(0);
       const names = new Set(s.cues.map((c) => c.name));
       expect(s.callouts.some((c) => c.cue && names.has(c.cue)), s.id).toBe(true);
       expect(s.script.join(' ')).not.toMatch(/<mark/);
     }
+    expect(r.storyboard!.scenes.find((s) => s.id === 'controls')?.userSurface).not.toBeNull();
     expect(r.storyboard!.scenes[3].view?.explode).toBe(true);
   });
 });
