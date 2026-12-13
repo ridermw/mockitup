@@ -148,3 +148,61 @@ describe('stage assembly', () => {
     expect(sb.scenes.every((s) => s.screenPreset === null)).toBe(true);
   });
 });
+
+describe('live screen input', () => {
+  // Node has no canvas. A stub 2D context accepts every draw call.
+  const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+    get: (t, k) => (k in t ? t[k] : k === 'getImageData' ? () => ({ data: new Uint8ClampedArray(160 * 144 * 4) }) : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => {}),
+    set: (t, k, v) => ((t[k] = v), true),
+  });
+  (globalThis as Record<string, unknown>).document ??= { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
+
+  it('moves the ship, fires, and cycles cartridges', async () => {
+    const { LiveScreen, CARTRIDGES } = await import('../src/viewer/live-screen.js');
+    const s = new LiveScreen('space-arcade', true);
+    const start = s.snapshot().ship;
+    s.triggerAction('dpad:right');
+    s.triggerAction('dpad:up');
+    expect(s.snapshot().ship).toEqual([start[0] + 14, start[1] - 12]);
+    s.triggerAction('btn:a');
+    expect(s.snapshot().score).toBe(10);
+    const seen: number[] = [];
+    s.onCartridge = (i) => seen.push(i);
+    s.triggerAction('cart:next');
+    expect(s.currentPreset).toBe(CARTRIDGES[1].preset);
+    s.triggerAction('cart:prev');
+    s.triggerAction('cart:prev');
+    expect(s.currentPreset).toBe('signal-maze');
+    expect(seen).toEqual([1, 0, 2]);
+    expect(s.snapshot().actions).toBe(6);
+  });
+
+  it('keeps the maze beacon out of walls and scores signal nodes', async () => {
+    const { LiveScreen } = await import('../src/viewer/live-screen.js');
+    const s = new LiveScreen('signal-maze', true);
+    s.triggerAction('dpad:up');
+    expect(s.snapshot().cell).toEqual([1, 1]);
+    s.triggerAction('dpad:down');
+    s.triggerAction('dpad:down');
+    s.triggerAction('dpad:down');
+    s.triggerAction('dpad:down');
+    s.triggerAction('dpad:right');
+    s.triggerAction('dpad:right');
+    s.triggerAction('dpad:right');
+    expect(s.snapshot().cell).toEqual([4, 5]);
+    expect(s.snapshot().score).toBe(50);
+  });
+
+  it('follows scene presets and freezes when simulation time stops', async () => {
+    const { LiveScreen } = await import('../src/viewer/live-screen.js');
+    const s = new LiveScreen('space-arcade', false);
+    s.update(0.5);
+    const f = s.snapshot().frame;
+    s.update(0.5);
+    expect(s.snapshot().frame).toBe(f);
+    s.setPreset('orbital-dash');
+    expect(s.cartridgeIndex).toBe(1);
+    s.triggerAction('dpad:right');
+    expect(s.snapshot().ring).toBe(2);
+  });
+});
