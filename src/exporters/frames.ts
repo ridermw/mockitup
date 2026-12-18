@@ -55,6 +55,14 @@ export async function renderFrames(
         (window as unknown as { __mockitup: { goTo(i: number): void } }).__mockitup.goTo(idx);
       }, i);
       await page.waitForTimeout(SETTLE_MS);
+      // Clear the live-screen switch flash, then wait two frames so the cleared texture is drawn.
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            (window as unknown as { __mockitup: { settle(): void } }).__mockitup.settle();
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          }),
+      );
       const name = frameName(scene);
       await page.screenshot({ path: path.join(framesDir, name), type: 'png' });
       written.push(name);

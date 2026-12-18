@@ -579,6 +579,8 @@ code {
   line-height: 1.45;
   text-align: center;
   pointer-events: none;
+  /* Above the WebGL-off fallback layer (z-index 4). */
+  z-index: 5;
 }
 .captions p {
   margin: 0;

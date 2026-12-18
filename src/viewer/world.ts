@@ -675,6 +675,11 @@ export class World {
     this.liveScreen?.selectCartridge(index);
   }
 
+  /** Finishes transient effects that only sim time would expire, for paused frame capture. */
+  settleTransients() {
+    this.liveScreen?.settle();
+  }
+
   get hasLiveScreen(): boolean {
     return !!this.liveScreen;
   }
@@ -1069,8 +1074,11 @@ export class World {
     const v = this.nodes.get(id)!;
     const c = this.partPos(id, explode);
     const [w, h, d] = v.node.part!.size;
-    const half = new THREE.Vector3(w / 2 + pad, h / 2 + pad, d / 2 + pad);
-    return new THREE.Box3(c.clone().sub(half), c.clone().add(half));
+    const [rx, ry, rz] = v.node.part!.rot.map((deg) => THREE.MathUtils.degToRad(deg));
+    // Same Euler rotation as the part group, so a rotated part gets its true axis-aligned extents.
+    const local = new THREE.Box3(new THREE.Vector3(-w / 2, -h / 2, -d / 2), new THREE.Vector3(w / 2, h / 2, d / 2));
+    local.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
+    return local.expandByScalar(pad).translate(c);
   }
 
 

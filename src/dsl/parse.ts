@@ -511,13 +511,15 @@ function parseProgram(block: DslBlock): { prog: Program; errors: SyntaxError_[] 
       if (first.kind !== 'word') throw new SyntaxError_(`unexpected "${first.value}" at the start of a statement.`, l.no);
       const kw = first.value;
       const c = new Cursor(toks, l.no, kw);
-      if (kw === 'scene') {
+      // A flow line starts with a node id, which may look like a keyword (for example "status --> store").
+      const isFlow = toks[1]?.kind === 'sym' && (toks[1].value === '-->' || toks[1].value === '->');
+      if (!isFlow && kw === 'scene') {
         const { body, next } = bodyOf(lines, i);
         parseScene(l, body, prog, errors);
         i = next;
         continue;
       }
-      if (kw === 'scope' || kw === 'before' || kw === 'after' || kw === 'constraints') {
+      if (!isFlow && (kw === 'scope' || kw === 'before' || kw === 'after' || kw === 'constraints')) {
         c.word(kw);
         let status: string | undefined;
         if (kw === 'after' && !c.done && c.peek()!.kind === 'word') status = c.word('the after status');
@@ -579,7 +581,23 @@ function parseProgram(block: DslBlock): { prog: Program; errors: SyntaxError_[] 
         i = next;
         continue;
       }
-      if (META_KEYS[kw]) {
+      if (isFlow) {
+        const from = c.word('the source node id');
+        c.sym('-->') || c.sym('->');
+        const to = c.word('the target node id');
+        let label: string | undefined;
+        if (c.sym(':')) label = c.str('the flow label');
+        let kind = 'data';
+        let id: string | undefined;
+        while (!c.done) {
+          const w = c.word('the flow kind (data, control, io, or event) or "as <id>"');
+          if (w === 'as') id = c.word('the flow id');
+          else kind = w;
+        }
+        let fid = id ?? `${from}-${to}`;
+        if (!id) for (let n = 2; prog.flows.some((f) => f.id === fid); n++) fid = `${from}-${to}-${n}`;
+        prog.flows.push({ id: fid, from, to, label, kind, line: l.no });
+      } else if (META_KEYS[kw]) {
         c.word(kw);
         const v = c.text(`the ${kw} value`);
         c.end();
@@ -614,22 +632,6 @@ function parseProgram(block: DslBlock): { prog: Program; errors: SyntaxError_[] 
         c.word(kw);
         prog.verify.push({ text: c.str('the verification criterion'), line: l.no });
         c.end();
-      } else if (toks[1]?.kind === 'sym' && (toks[1].value === '-->' || toks[1].value === '->')) {
-        const from = c.word('the source node id');
-        c.sym('-->') || c.sym('->');
-        const to = c.word('the target node id');
-        let label: string | undefined;
-        if (c.sym(':')) label = c.str('the flow label');
-        let kind = 'data';
-        let id: string | undefined;
-        while (!c.done) {
-          const w = c.word('the flow kind (data, control, io, or event) or "as <id>"');
-          if (w === 'as') id = c.word('the flow id');
-          else kind = w;
-        }
-        let fid = id ?? `${from}-${to}`;
-        if (!id) for (let n = 2; prog.flows.some((f) => f.id === fid); n++) fid = `${from}-${to}-${n}`;
-        prog.flows.push({ id: fid, from, to, label, kind, line: l.no });
       } else if (kw === 'part') {
         // part <id> "Label" @ <layer> shape <kind> size w,h,d at x,y,z [rot rx,ry,rz] [fill #hex] [ink #hex] [screen <preset>] [action <cmd>] [absent] [: "tooltip"]
         c.word('part');

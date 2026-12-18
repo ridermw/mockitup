@@ -477,7 +477,8 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
 
       scenes.push({
         index,
-        number: ps.number,
+        // Sequential, so frame and audio file names stay unique even when headings repeat a number.
+        number: index + 1,
         id: s.id,
         title: ps.title,
         phase: s.phase,

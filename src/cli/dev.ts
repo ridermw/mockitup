@@ -109,14 +109,33 @@ export async function startDev(planPath: string, opts: { port?: number; host?: s
         return;
       }
       const asset = result.audioAssets.find((a) => a.src === src);
-      if (asset && existsSync(asset.absPath)) {
+      let size = -1;
+      try {
+        if (asset) {
+          const st = statSync(asset.absPath);
+          if (st.isFile()) size = st.size;
+        }
+      } catch {
+        // missing or unreadable: fall through to 404
+      }
+      if (asset && size >= 0) {
         const ext = path.extname(asset.absPath).toLowerCase();
-        res.writeHead(200, {
-          'content-type': MIME[ext] ?? 'application/octet-stream',
-          'content-length': statSync(asset.absPath).size,
-          'cache-control': 'no-store',
+        const stream = createReadStream(asset.absPath);
+        // A read failure (for example, no permission) ends only this response.
+        stream.on('error', () => {
+          if (!res.headersSent) {
+            res.writeHead(500, { 'content-type': 'text/plain' });
+            res.end('Cannot read audio file');
+          } else res.destroy();
         });
-        createReadStream(asset.absPath).pipe(res);
+        stream.once('open', () => {
+          res.writeHead(200, {
+            'content-type': MIME[ext] ?? 'application/octet-stream',
+            'content-length': size,
+            'cache-control': 'no-store',
+          });
+          stream.pipe(res);
+        });
         return;
       }
     }
@@ -132,15 +151,27 @@ export async function startDev(planPath: string, opts: { port?: number; host?: s
     timer = setTimeout(refresh, 120);
   };
   const watchedKey = { value: '' };
+  /** The directory itself, or its nearest existing ancestor so its creation is noticed. */
+  const existingAncestor = (dir: string): string => {
+    let d = dir;
+    while (!existsSync(d)) {
+      const up = path.dirname(d);
+      if (up === d) return d;
+      d = up;
+    }
+    return d;
+  };
   const rewatch = () => {
-    const dirs = new Set<string>([path.dirname(abs)]);
-    for (const a of result.audioAssets) dirs.add(path.dirname(a.absPath));
+    const wanted = new Set<string>([path.dirname(abs)]);
+    for (const a of result.audioAssets) wanted.add(path.dirname(a.absPath));
+    const dirs = new Set([...wanted].map(existingAncestor));
     const key = [...dirs].sort().join('|');
     if (key === watchedKey.value) return;
     watchedKey.value = key;
     for (const w of watchers) w.close();
     watchers = [];
     const audioFiles = () => new Set(result.audioAssets.map((a) => a.absPath));
+    const leadsToWanted = (p: string) => [...wanted].some((w) => w === p || w.startsWith(p + path.sep));
     for (const dir of dirs) {
       if (!existsSync(dir)) continue;
       try {
@@ -148,7 +179,7 @@ export async function startDev(planPath: string, opts: { port?: number; host?: s
           watch(dir, (_event, name) => {
             if (!name) return schedule();
             const p = path.join(dir, name.toString());
-            if (p === abs || audioFiles().has(p)) schedule();
+            if (p === abs || audioFiles().has(p) || leadsToWanted(p)) schedule();
           }),
         );
       } catch {

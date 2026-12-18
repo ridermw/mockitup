@@ -501,6 +501,12 @@ describe('warnings', () => {
     expect(expectCode(r, 'W_SCENE_NUMBER', 'warning')[0].line).toBe(90);
   });
 
+  it('numbers scenes sequentially in the IR when headings repeat a number', () => {
+    const r = compile(mutate(['### Scene 2:', '### Scene 1:']));
+    expectCode(r, 'W_SCENE_NUMBER', 'warning');
+    expect(r.storyboard!.scenes.map((s) => s.number)).toEqual([1, 2, 3]);
+  });
+
   it('W_SCRIPT_LONG above 120 words', () => {
     const long = Array.from({ length: 121 }, () => 'word').join(' ');
     const r = compile(mutate(['The API writes to the store before it answers the user. Every request waits for that write.', long]));

@@ -645,10 +645,12 @@ function startSceneAudio() {
   if (state.mode !== 'playback' || !state.playing) return;
   const sc = sb.scenes[state.scene];
   engine = 'silent';
-  if (!state.narration || state.muted) return;
+  if (!state.narration) return;
   if (sc.audio?.exists) {
-    el.audio.src = sc.audio.src;
+    // src keeps literal file name characters; encode each segment so "#", "?", and "%" survive.
+    el.audio.src = sc.audio.src.split('/').map(encodeURIComponent).join('/');
     el.audio.volume = state.volume;
+    el.audio.muted = state.muted;
     audioActive = true;
     engine = 'audio';
     el.audio.play().catch(() => {
@@ -658,6 +660,8 @@ function startSceneAudio() {
     });
     return;
   }
+  // The browser voice cannot be silenced mid-utterance, so muting skips it and the timer paces the scene.
+  if (state.muted) return;
   const synth = speech();
   const text = sc.captions.join(' ').replace(/[`*_]/g, '');
   if (!synth || !text) return;
@@ -978,8 +982,12 @@ narrationBtn.addEventListener('click', () => setNarration(!state.narration));
 el.btn.mute.addEventListener('click', () => {
   state.muted = !state.muted;
   el.audio.muted = state.muted;
-  if (state.muted) stopAudio();
-  else startSceneAudio();
+  // A recorded track keeps playing muted so the scene timeline and captions hold their place.
+  if (engine !== 'audio' && state.mode === 'playback') {
+    const keep = sceneElapsed;
+    startSceneAudio();
+    sceneElapsed = keep;
+  }
   renderControls();
 });
 el.volume.addEventListener('input', () => {
@@ -1163,7 +1171,7 @@ function loadStoryboard(next: Storyboard, keepScene: boolean) {
   }
   if (first) state.style = (hash.get('style') as VisualStyle) === 'anthropomorphic' ? 'anthropomorphic' : (hash.get('style') as VisualStyle) === 'drafting' ? 'drafting' : sb.meta.visualStyle;
   const fromHash = Number(hash.get('scene'));
-  state.scene = keepScene ? Math.min(state.scene, sb.scenes.length - 1) : Number.isFinite(fromHash) && fromHash >= 1 ? Math.min(fromHash - 1, sb.scenes.length - 1) : 0;
+  state.scene = keepScene ? Math.min(state.scene, sb.scenes.length - 1) : Number.isInteger(fromHash) && fromHash >= 1 ? Math.min(fromHash - 1, sb.scenes.length - 1) : 0;
   if (first) {
     // The opening scene's authored view hints apply unless the URL hash sets the same key.
     const v = sb.scenes[state.scene]?.view;
@@ -1262,7 +1270,7 @@ window.__mockitup = {
     return !!world?.isAssembly;
   },
   goTo,
-  setMode,
+  settle: () => world?.settleTransients(),
   setPlaying,
   setStyle,
   setTheme,

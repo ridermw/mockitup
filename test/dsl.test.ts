@@ -145,6 +145,18 @@ describe('dsl truthfulness rules', () => {
     expect(r.storyboard!.scope.flows.find((f) => f.id === 'api-store')?.label).toBe('api to store');
   });
 
+  it('parses flows whose source id looks like a keyword', () => {
+    const r = compile(
+      mutateDsl([
+        'storage store  "Store"  @ data      : "Persistent records"',
+        'storage store  "Store"  @ data      : "Persistent records"\nservice status "Status" @ services\nstatus --> store : "poll" data',
+      ]),
+    );
+    expect(r.errors).toEqual([]);
+    expect(r.storyboard!.scope.flows.find((f) => f.id === 'status-store')).toMatchObject({ from: 'status', to: 'store', label: 'poll' });
+    expect(r.storyboard!.meta.overallStatus).toBe('planned');
+  });
+
   it('defaults a bare "after:" to planned', () => {
     const r = compile(mutateDsl(['after planned:', 'after:']));
     expect(r.errors).toEqual([]);

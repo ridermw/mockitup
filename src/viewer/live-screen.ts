@@ -114,6 +114,13 @@ export class LiveScreen {
     this.draw();
   }
 
+  /** Ends the preset-switch flash now. Frame capture runs paused, so sim time cannot expire it. */
+  settle() {
+    if (this.flashUntil < 0) return;
+    this.flashUntil = -1;
+    this.draw();
+  }
+
   selectCartridge(index: number) {
     const n = CARTRIDGES.length;
     this.cart = ((index % n) + n) % n;

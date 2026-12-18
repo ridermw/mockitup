@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -124,6 +124,55 @@ describe('dev server', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('audio/mpeg');
     expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([9, 8, 7]);
+    writeFileSync(plan, original);
+    server.refresh();
+  });
+
+  it('answers 404 for an audio path that is a directory, and keeps serving', async () => {
+    const original = readFileSync(plan, 'utf8');
+    mkdirSync(path.join(tmp, 'clip-dir.mp3'));
+    writeFileSync(plan, original.replace('id: baseline', 'id: baseline\naudio: clip-dir.mp3'));
+    server.refresh();
+    expect((await fetch(new URL('/audio/clip-dir.mp3', server.url))).status).toBe(404);
+    expect((await fetch(new URL('/__mockitup/state', server.url))).status).toBe(200);
+    writeFileSync(plan, original);
+    server.refresh();
+  });
+
+  it('answers 500 for an unreadable audio file, and keeps serving', async () => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    const original = readFileSync(plan, 'utf8');
+    const clip = path.join(tmp, 'locked.mp3');
+    writeFileSync(clip, Buffer.from([1]));
+    chmodSync(clip, 0o000);
+    writeFileSync(plan, original.replace('id: baseline', 'id: baseline\naudio: locked.mp3'));
+    server.refresh();
+    try {
+      expect((await fetch(new URL('/audio/locked.mp3', server.url))).status).toBe(500);
+      expect((await fetch(new URL('/__mockitup/state', server.url))).status).toBe(200);
+    } finally {
+      chmodSync(clip, 0o644);
+      writeFileSync(plan, original);
+      server.refresh();
+    }
+  });
+
+  it('notices an audio folder that is created after the server starts', async () => {
+    const original = readFileSync(plan, 'utf8');
+    writeFileSync(plan, original.replace('id: baseline', 'id: baseline\naudio: later/voice/intro.mp3'));
+    server.refresh();
+    expect((await getState()).storyboard).not.toBeNull();
+    const clipExists = async () => ((await getState()).storyboard as { scenes: { audio: { exists: boolean } | null }[] }).scenes[0].audio?.exists;
+    expect(await clipExists()).toBe(false);
+    mkdirSync(path.join(tmp, 'later', 'voice'), { recursive: true });
+    await new Promise((r) => setTimeout(r, 400));
+    writeFileSync(path.join(tmp, 'later', 'voice', 'intro.mp3'), Buffer.from([1, 2]));
+    let exists = false;
+    for (let i = 0; i < 40 && !exists; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      exists = (await clipExists()) === true;
+    }
+    expect(exists).toBe(true);
     writeFileSync(plan, original);
     server.refresh();
   });
