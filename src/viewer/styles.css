@@ -599,12 +599,17 @@ code {
 .app[data-mode='playback'] .legend {
   display: none;
 }
+/* Beside the User View card when the stage has room (data-capside is set by the viewer from the stage width). */
+.stage[data-capside='1'] .captions {
+  left: auto;
+  right: 16px;
+  transform: none;
+  width: min(760px, calc(100% - 430px));
+}
+/* Otherwise above the dock (User View and console controls), so neither covers the other. */
 @media (min-width: 760px) {
-  .app[data-mode='playback'][data-user='on'] .captions {
-    left: auto;
-    right: 16px;
-    transform: none;
-    width: min(760px, calc(100% - 430px));
+  .stage[data-capside='0'] .captions {
+    bottom: max(56px, calc(12px + var(--dock-h, 0px)));
   }
 }
 
@@ -1163,7 +1168,7 @@ code {
     gap: 4px 10px;
   }
   .captions {
-    bottom: 12px;
+    bottom: calc(12px + var(--dock-h, 0px));
     font-size: 15px;
     padding: 10px 12px;
   }

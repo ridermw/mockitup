@@ -853,6 +853,18 @@ function cycleNodeFocus(dir: 1 | -1) {
 // ---------------- assembly actions ----------------
 
 const actionBar = document.getElementById('action-bar') as HTMLDivElement;
+// Captions go beside the dock when the stage has room, otherwise above it (see .captions in styles.css).
+const dockEl = actionBar.parentElement as HTMLElement;
+const CAPTION_SIDE_MIN_STAGE = 760; // 430px for the User View card plus a readable caption box
+function layoutCaptions() {
+  const h = dockEl.offsetHeight;
+  el.stage.style.setProperty('--dock-h', `${h > 0 ? h + 8 : 0}px`);
+  const userOnly = el.userView.offsetHeight > 0 && actionBar.offsetHeight === 0;
+  el.stage.dataset.capside = userOnly && el.stage.clientWidth >= CAPTION_SIDE_MIN_STAGE ? '1' : '0';
+}
+const captionObserver = new ResizeObserver(layoutCaptions);
+captionObserver.observe(dockEl);
+captionObserver.observe(el.stage);
 const ACTION_LABELS: Partial<Record<PartAction, [string, string]>> = {
   'dpad:up': ['\u25B2', 'D-pad up'],
   'dpad:left': ['\u25C0', 'D-pad left'],

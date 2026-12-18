@@ -1,4 +1,5 @@
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -167,6 +168,39 @@ describe('dev server', () => {
     mkdirSync(path.join(tmp, 'later', 'voice'), { recursive: true });
     await new Promise((r) => setTimeout(r, 400));
     writeFileSync(path.join(tmp, 'later', 'voice', 'intro.mp3'), Buffer.from([1, 2]));
+    let exists = false;
+    for (let i = 0; i < 40 && !exists; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      exists = (await clipExists()) === true;
+    }
+    expect(exists).toBe(true);
+    writeFileSync(plan, original);
+    server.refresh();
+  });
+
+  it('answers 400 for a request target that is not a valid URL, and keeps serving', async () => {
+    const status = await new Promise<string>((resolve, reject) => {
+      const sock = net.connect(server.port, '127.0.0.1', () => sock.end('GET //[ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'));
+      let data = '';
+      sock.on('data', (d) => (data += d));
+      sock.on('end', () => resolve(data.split('\r\n')[0]));
+      sock.on('error', reject);
+    });
+    expect(status).toMatch(/^HTTP\/1\.1 400/);
+    expect((await fetch(new URL('/__mockitup/state', server.url))).status).toBe(200);
+  });
+
+  it('notices a new missing audio folder when the watched ancestor stays the same', async () => {
+    const original = readFileSync(plan, 'utf8');
+    const clipExists = async () => ((await getState()).storyboard as { scenes: { audio: { exists: boolean } | null }[] }).scenes[0].audio?.exists;
+    writeFileSync(plan, original.replace('id: baseline', 'id: baseline\naudio: first/a/one.mp3'));
+    server.refresh();
+    writeFileSync(plan, original.replace('id: baseline', 'id: baseline\naudio: second/b/two.mp3'));
+    server.refresh();
+    expect(await clipExists()).toBe(false);
+    mkdirSync(path.join(tmp, 'second', 'b'), { recursive: true });
+    await new Promise((r) => setTimeout(r, 400));
+    writeFileSync(path.join(tmp, 'second', 'b', 'two.mp3'), Buffer.from([1]));
     let exists = false;
     for (let i = 0; i < 40 && !exists; i++) {
       await new Promise((r) => setTimeout(r, 100));

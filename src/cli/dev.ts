@@ -81,7 +81,14 @@ export async function startDev(planPath: string, opts: { port?: number; host?: s
   loadHtml();
 
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://localhost');
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://localhost');
+    } catch {
+      res.writeHead(400, { 'content-type': 'text/plain' });
+      res.end('Bad request: invalid URL');
+      return;
+    }
     if (url.pathname === '/' || url.pathname === '/index.html') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       res.end(html);
@@ -165,7 +172,8 @@ export async function startDev(planPath: string, opts: { port?: number; host?: s
     const wanted = new Set<string>([path.dirname(abs)]);
     for (const a of result.audioAssets) wanted.add(path.dirname(a.absPath));
     const dirs = new Set([...wanted].map(existingAncestor));
-    const key = [...dirs].sort().join('|');
+    // The callbacks filter on `wanted`, so a change there must rebuild them even when `dirs` is unchanged.
+    const key = [...dirs].sort().join('|') + '>' + [...wanted].sort().join('|');
     if (key === watchedKey.value) return;
     watchedKey.value = key;
     for (const w of watchers) w.close();
