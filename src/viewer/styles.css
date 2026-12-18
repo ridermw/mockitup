@@ -597,11 +597,13 @@ code {
 .app[data-mode='playback'] .legend {
   display: none;
 }
-.app[data-mode='playback'][data-user='on'] .captions {
-  left: auto;
-  right: 16px;
-  transform: none;
-  width: min(760px, calc(100% - 430px));
+@media (min-width: 760px) {
+  .app[data-mode='playback'][data-user='on'] .captions {
+    left: auto;
+    right: 16px;
+    transform: none;
+    width: min(760px, calc(100% - 430px));
+  }
 }
 
 .stage-msg {

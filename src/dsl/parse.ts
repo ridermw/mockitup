@@ -800,7 +800,7 @@ export function desugar(block: DslBlock): DesugarResult {
         emit('flows:', sl);
         for (const f of prog.flows) {
           const parts = [`id: ${q(f.id)}`, `from: ${q(f.from)}`, `to: ${q(f.to)}`];
-          if (f.label !== undefined) parts.push(`label: ${q(f.label)}`);
+          parts.push(`label: ${q(f.label ?? `${f.from} to ${f.to}`)}`);
           parts.push(`kind: ${q(f.kind)}`);
           emit(`  - { ${parts.join(', ')} }`, f.line);
         }
@@ -897,7 +897,7 @@ export function desugar(block: DslBlock): DesugarResult {
     emit('## After', al);
     emit('', al);
     emit('```yaml mockitup-after', al);
-    if (prog.afterStatus) emit(`status: ${q(prog.afterStatus.value)}`, prog.afterStatus.line);
+    emit(`status: ${q(prog.afterStatus?.value ?? 'planned')}`, prog.afterStatus?.line ?? al);
     emit(prog.verify.length ? 'verification_criteria:' : 'verification_criteria: []', al);
     for (const v of prog.verify) emit(`  - ${q(v.text)}`, v.line);
     emit('```', al);

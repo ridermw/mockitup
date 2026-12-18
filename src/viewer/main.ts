@@ -1142,6 +1142,17 @@ function mountWorld() {
   renderActionBar();
 }
 
+// Drives playback when there is no 3D world (WebGL off or failed). The world drives it otherwise.
+let fallbackLast = 0;
+function fallbackClock(now: number) {
+  requestAnimationFrame(fallbackClock);
+  const dt = fallbackLast ? Math.min(0.1, Math.max(0, (now - fallbackLast) / 1000)) : 0;
+  fallbackLast = now;
+  if (world || !state.playing) return;
+  playbackTick(dt * state.speed);
+}
+requestAnimationFrame(fallbackClock);
+
 function loadStoryboard(next: Storyboard, keepScene: boolean) {
   const first = !sb;
   sb = next;

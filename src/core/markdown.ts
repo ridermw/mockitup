@@ -192,12 +192,17 @@ export function toBullets(prose: SourceLine[]): string[] {
 
 /** Removes inline Markdown markers so text can be shown as a caption or counted. */
 export function stripInlineMarkdown(text: string): string {
+  // Hold code spans aside so emphasis rules never touch identifiers inside them.
+  const code: string[] = [];
   return text
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/(\*\*|__)(.*?)\1/g, '$2')
-    .replace(/(\*|_)(\S(?:.*?\S)?)\1/g, '$2')
+    .replace(/`([^`]*)`/g, (_m, c: string) => `\u0000${code.push(c) - 1}\u0000`)
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/(?<![\p{L}\p{N}_])__(.*?)__(?![\p{L}\p{N}_])/gu, '$1')
+    .replace(/\*(\S(?:.*?\S)?)\*/g, '$1')
+    .replace(/(?<![\p{L}\p{N}_])_(\S(?:.*?\S)?)_(?![\p{L}\p{N}_])/gu, '$1')
+    .replace(/\u0000(\d+)\u0000/g, (_m, i: string) => code[Number(i)]!)
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
     .replace(/^>\s?/gm, '')
     .replace(/\s+/g, ' ')

@@ -100,7 +100,14 @@ export async function startDev(planPath: string, opts: { port?: number; host?: s
       return;
     }
     if (url.pathname.startsWith('/audio/')) {
-      const src = decodeURIComponent(url.pathname.slice(1));
+      let src: string;
+      try {
+        src = decodeURIComponent(url.pathname.slice(1));
+      } catch {
+        res.writeHead(400, { 'content-type': 'text/plain' });
+        res.end('Bad request: malformed URL encoding');
+        return;
+      }
       const asset = result.audioAssets.find((a) => a.src === src);
       if (asset && existsSync(asset.absPath)) {
         const ext = path.extname(asset.absPath).toLowerCase();
@@ -153,12 +160,19 @@ export async function startDev(planPath: string, opts: { port?: number; host?: s
 
   const port = opts.port ?? 4173;
   const host = opts.host ?? '127.0.0.1';
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', (e: NodeJS.ErrnoException) =>
-      reject(e.code === 'EADDRINUSE' ? new Error(`port ${port} is in use. Pass --port <number> to choose another port.`) : e),
-    );
-    server.listen(port, host, () => resolve());
-  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', (e: NodeJS.ErrnoException) =>
+        reject(e.code === 'EADDRINUSE' ? new Error(`port ${port} is in use. Pass --port <number> to choose another port.`) : e),
+      );
+      server.listen(port, host, () => resolve());
+    });
+  } catch (e) {
+    if (timer) clearTimeout(timer);
+    for (const w of watchers) w.close();
+    watchers = [];
+    throw e;
+  }
   const actualPort = (server.address() as { port: number }).port;
   const url = `http://${host === '0.0.0.0' ? 'localhost' : host}:${actualPort}/`;
   io.out(`[mockitup] dev server: ${url}`);

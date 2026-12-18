@@ -148,6 +148,10 @@ describe('stripInlineMarkdown', () => {
 
   it('keeps snake_case identifiers intact', () => {
     expect(stripInlineMarkdown('use initial_state here')).toBe('use initial_state here');
+    expect(stripInlineMarkdown('audio_base_path')).toBe('audio_base_path');
+    expect(stripInlineMarkdown('initial_state and final_state')).toBe('initial_state and final_state');
+    expect(stripInlineMarkdown('set `__init__` and `*glob*`')).toBe('set __init__ and *glob*');
+    expect(stripInlineMarkdown('a __strong__ word')).toBe('a strong word');
   });
 });
 

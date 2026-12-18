@@ -65,7 +65,7 @@ group <id> "Label" { <node>, <node>, ... }
 - `absent` sets `initial_state: absent`. Use it for a node that a later scene adds.
 - `at x,z` pins the node position on its layer. Without it, the auto-layout places the node.
 - The text after `:` is the node description. The viewer shows it in the node tooltip.
-- The flow kind defaults to `data`. The flow id defaults to `<from>-<to>`. Use `as <flowId>` only when two flows join the same nodes.
+- The flow kind defaults to `data`. The flow label defaults to `<from> to <to>`. The flow id defaults to `<from>-<to>`. Use `as <flowId>` only when two flows join the same nodes.
 
 ## Assembly stage and parts
 
@@ -188,6 +188,7 @@ The lexicon uses the same rules as the YAML format:
 - `status verified` requires `after verified`, and each `after` scene must claim `verified`.
 - An unknown id in `state`, `flow`, `callout`, `tooltip`, or `camera focus` gives `E_UNKNOWN_REF`.
 - A `part` or a `screen_preset` without `stage assembly` gives `E_PART_STAGE`.
+- Screen parts with different `screen` presets give `E_PART_SCREEN_MIXED`. The viewer drives one live screen.
 
 See the error table in `skills/mockitup-plan/SKILL.md` for each code and its fix.
 

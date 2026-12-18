@@ -133,7 +133,7 @@ describe('export: audio-manifest', () => {
     let t = 0;
     m.scenes.forEach((e: any, i: number) => {
       const s = sb.scenes[i]!;
-      expect(e.targetFile).toBe(s.audio?.src ?? `audio/scene-${String(s.number).padStart(2, '0')}-${s.id}.mp3`);
+      expect(e.targetFile).toBe(s.audio?.ref ?? `audio/scene-${String(s.number).padStart(2, '0')}-${s.id}.mp3`);
       expect(e.startSec).toBe(t);
       expect(e.estimatedSpeechSec).toBeCloseTo((s.wordCount / 150) * 60, 1);
       expect(e.ssml).toMatch(/^<speak version="1\.1" xmlns="http:\/\/www\.w3\.org\/2001\/10\/synthesis" xml:lang="en-US">.*<\/speak>$/s);

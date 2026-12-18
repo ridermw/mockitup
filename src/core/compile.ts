@@ -201,6 +201,14 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
       if (fm && fm.stage !== 'assembly' && n.type === 'part') err('E_PART_STAGE', `Part "${n.id}" needs "stage: assembly" in the frontmatter (lexicon: "stage assembly").`, at(`id: ${n.id}`), 'Scope');
       if (fm && fm.stage === 'assembly' && n.type !== 'part') err('E_ASSEMBLY_NODE', `Node "${n.id}" has type "${n.type}". In stage assembly, every node is a physical part. Declare it with "part" and a shape.`, at(`id: ${n.id}`), 'Scope');
     }
+    // The viewer drives one live screen, so all screen parts must share a preset.
+    const screenParts = system.nodes.filter((n) => n.part?.screen);
+    const firstScreen = screenParts[0];
+    for (const n of screenParts.slice(1)) {
+      if (n.part!.screen !== firstScreen!.part!.screen) {
+        err('E_PART_SCREEN_MIXED', `Part "${n.id}" uses screen "${n.part!.screen}", but part "${firstScreen!.id}" uses "${firstScreen!.part!.screen}". All screen parts share one live screen; use the same preset.`, at(`id: ${n.id}`), 'Scope');
+      }
+    }
     for (const f of system.flows) {
       claim(f.id, 'flow');
       flowIds.add(f.id);
@@ -440,10 +448,16 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
         const absPath = path.resolve(audioBase, s.audio);
         const rel = path.relative(audioBase, absPath);
         const safeRel = rel.startsWith('..') || path.isAbsolute(rel) ? path.basename(absPath) : rel;
-        const src = 'audio/' + safeRel.split(path.sep).join('/');
+        const baseSrc = 'audio/' + safeRel.split(path.sep).join('/');
+        // Files outside audioBase are flattened to their basename; give colliding sources distinct URLs.
+        let src = baseSrc;
+        const ext = path.posix.extname(baseSrc);
+        for (let n = 2; audioAssets.some((a) => a.src === src && a.absPath !== absPath); n++) {
+          src = `${baseSrc.slice(0, baseSrc.length - ext.length)}-${n}${ext}`;
+        }
         const exists = fileExists(absPath);
         if (!exists) warn('W_AUDIO_MISSING', `${label}: audio file "${s.audio}" was not found (looked for ${path.relative(planDir, absPath) || absPath}). Playback falls back to duration_sec (${s.duration_sec} s).`, at('audio'), 'Sequence');
-        audio = { src, exists };
+        audio = { src, ref: s.audio, exists };
         if (!audioAssets.some((a) => a.src === src)) audioAssets.push({ src, absPath, exists });
       }
 
@@ -535,10 +549,10 @@ function compileMarkdownPlan(source: string, options: CompileOptions = {}): Plan
   // ---------- Overall verified gate ----------
   if (fm?.overall_status === 'verified') {
     const fmLine = md.frontmatter ? locate(md.frontmatter.raw, md.frontmatter.line, 'overall_status') : undefined;
-    if (afterStatus === 'planned') err('E_OVERALL_VERIFIED', 'overall_status is "verified" but "## After" status is "planned".', fmLine, 'frontmatter');
+    if (afterStatus && afterStatus !== 'verified') err('E_OVERALL_VERIFIED', `overall_status is "verified" but "## After" status is "${afterStatus}".`, fmLine, 'frontmatter');
     for (const ps of parsedScenes) {
-      if (ps.input.phase === 'after' && ps.input.claim_status === 'planned') {
-        err('E_OVERALL_VERIFIED', `overall_status is "verified" but Scene ${ps.number} (phase: after) is "planned".`, ps.line, 'frontmatter');
+      if (ps.input.phase === 'after' && ps.input.claim_status && ps.input.claim_status !== 'verified') {
+        err('E_OVERALL_VERIFIED', `overall_status is "verified" but Scene ${ps.number} (phase: after) is "${ps.input.claim_status}".`, ps.line, 'frontmatter');
       }
     }
     if (unmeasuredCount > 0) err('E_OVERALL_VERIFIED', `overall_status is "verified" but ${unmeasuredCount} metric(s) are ${UNMEASURED}.`, fmLine, 'frontmatter');

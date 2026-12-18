@@ -4,9 +4,9 @@ import type { Exporter } from './types.js';
 
 export const PARAGRAPH_BREAK_MS = 600;
 
-/** Target audio path for a scene: the plan's own audio src, or a suggested name. */
+/** Target audio path for a scene, relative to audio_base_path: the plan's own audio reference, or a suggested name. */
 export function audioTarget(scene: Scene): string {
-  return scene.audio?.src ?? `audio/scene-${pad2(scene.number)}-${scene.id}.mp3`;
+  return scene.audio?.ref ?? `audio/scene-${pad2(scene.number)}-${scene.id}.mp3`;
 }
 
 const IS_WORD = /[\p{L}\p{N}]/u;

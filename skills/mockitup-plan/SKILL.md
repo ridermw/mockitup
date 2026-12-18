@@ -341,6 +341,7 @@ A bullet list. Each bullet is one risk, assumption, trade-off, or unknown.
 | `E_OVERALL_VERIFIED` | `overall_status: verified` while some result is planned or unmeasured. | Set `overall_status: planned`, or verify and measure every result. |
 | `E_PART_SPEC` | A `part` node has no part block, or a part block is on another node type. | Give each `part` a shape, a size, and a position. Use `type: part` for nodes with a part block. |
 | `E_PART_STAGE` | A `part` or a `screen_preset` is in a plan without `stage: assembly`. | Add `stage assembly` (lexicon) or `stage: assembly` (frontmatter). |
+| `E_PART_SCREEN_MIXED` | Two screen parts use different `screen` presets. | Use one preset on every screen part. Switch presets per scene with `screen_preset`. |
 | `E_FILE_NOT_FOUND` | The CLI cannot find the plan file. | Check the path. |
 
 | Warning | Meaning | Action |

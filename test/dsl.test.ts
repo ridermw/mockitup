@@ -134,6 +134,23 @@ describe('dsl truthfulness rules', () => {
     expectCode(compile(mutateDsl(['status planned', 'status verified'])), 'E_OVERALL_VERIFIED', 'error');
   });
 
+  it('rejects a verified overall status when the after status is observed', () => {
+    const found = expectCode(compile(mutateDsl(['status planned', 'status verified'], ['after planned:', 'after observed:'])), 'E_OVERALL_VERIFIED', 'error');
+    expect(found.map((d) => d.message).join('\n')).toMatch(/"## After" status is "observed"/);
+  });
+
+  it('gives an unlabeled flow a default label', () => {
+    const r = compile(mutateDsl(['api    --> store  : "sync write"  data', 'api    --> store  data']));
+    expect(r.errors).toEqual([]);
+    expect(r.storyboard!.scope.flows.find((f) => f.id === 'api-store')?.label).toBe('api to store');
+  });
+
+  it('defaults a bare "after:" to planned', () => {
+    const r = compile(mutateDsl(['after planned:', 'after:']));
+    expect(r.errors).toEqual([]);
+    expect(r.storyboard!.afterStatus).toBe('planned');
+  });
+
   it('reports a missing section when the DSL omits it', () => {
     const src = mutateDsl(['constraints:', 'notes:']);
     const r = compile(src);

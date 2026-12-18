@@ -141,6 +141,13 @@ describe('stage assembly', () => {
     expectCode(compile(edit('layer core "Mainboard"', 'layer core "Mainboard"\nservice api "API" @ core')), 'E_ASSEMBLY_NODE', 'error');
   });
 
+  it('rejects screen parts with different presets and accepts matching ones', () => {
+    const second = (preset: string) =>
+      edit('part board "Mainboard"', `part lcd2 "Second Screen" @ core shape screen size 1,1,0.05 at 0,-1,-0.1 screen ${preset}\npart board "Mainboard"`);
+    expectCode(compile(second('signal-maze')), 'E_PART_SCREEN_MIXED', 'error');
+    expect(compile(second('space-arcade')).errors).toEqual([]);
+  });
+
   it('keeps diorama plans on the y axis by default', () => {
     const sb = compile(mutate()).storyboard!;
     expect(sb.meta.stage).toBe('diorama');

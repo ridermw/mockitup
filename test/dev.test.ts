@@ -65,6 +65,8 @@ describe('dev server', () => {
     expect(sb.scenes).toHaveLength(3);
     expect((await fetch(new URL('/nope', server.url))).status).toBe(404);
     expect((await fetch(new URL('/audio/missing.mp3', server.url))).status).toBe(404);
+    expect((await fetch(new URL('/audio/%', server.url))).status).toBe(400);
+    expect((await fetch(new URL('/__mockitup/state', server.url))).status).toBe(200);
   });
 
   it('reports errors after an invalid edit and keeps serving, then recovers', async () => {
@@ -130,5 +132,23 @@ describe('dev server', () => {
 describe('dev server startup errors', () => {
   it('rejects a missing plan file', async () => {
     await expect(startDev(path.join(os.tmpdir(), 'mockitup-does-not-exist', 'plan.md'), { port: 0 }, captureIO())).rejects.toThrow(/file not found/);
+  });
+
+  it('closes its file watchers when the port is in use', async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), 'mockitup-dev-busy-'));
+    const plan = path.join(tmp, 'plan.md');
+    copyFileSync(TEMPLATE_PATH, plan);
+    const first = await startDev(plan, { port: 0, host: '127.0.0.1' }, captureIO());
+    // Let handles from earlier tests finish closing so the count is stable.
+    await new Promise((r) => setTimeout(r, 100));
+    const before = process.getActiveResourcesInfo().filter((r) => r === 'FSEventWrap').length;
+    try {
+      await expect(startDev(plan, { port: first.port, host: '127.0.0.1' }, captureIO())).rejects.toThrow(/in use/);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(process.getActiveResourcesInfo().filter((r) => r === 'FSEventWrap').length).toBe(before);
+    } finally {
+      await first.close();
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

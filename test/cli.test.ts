@@ -190,9 +190,9 @@ describe('build', () => {
 
     const storyboard = JSON.parse(readFileSync(path.join(out, 'storyboard.json'), 'utf8'));
     expect(storyboard.scenes.map((s: { audio: unknown }) => s.audio)).toEqual([
-      { src: 'audio/scene-01.mp3', exists: true },
-      { src: 'audio/sub/scene-02.wav', exists: true },
-      { src: 'audio/missing.mp3', exists: false },
+      { src: 'audio/scene-01.mp3', ref: 'scene-01.mp3', exists: true },
+      { src: 'audio/sub/scene-02.wav', ref: 'sub/scene-02.wav', exists: true },
+      { src: 'audio/missing.mp3', ref: 'missing.mp3', exists: false },
     ]);
   });
 

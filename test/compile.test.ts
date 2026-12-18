@@ -233,7 +233,7 @@ describe('audio', () => {
     const seen: string[] = [];
     const r = compile(withAudio(), { planPath, fileExists: (p) => (seen.push(p), true) });
     expect(r.errors).toEqual([]);
-    expect(r.storyboard!.scenes[0].audio).toEqual({ src: 'audio/scene-01.mp3', exists: true });
+    expect(r.storyboard!.scenes[0].audio).toEqual({ src: 'audio/scene-01.mp3', ref: 'scene-01.mp3', exists: true });
     expect(r.audioAssets).toEqual([{ src: 'audio/scene-01.mp3', absPath: path.join(path.dirname(planPath), 'scene-01.mp3'), exists: true }]);
     expect(seen[0]).toBe(path.join(path.dirname(planPath), 'scene-01.mp3'));
     expect(r.warnings.map((w) => w.code)).not.toContain('W_AUDIO_MISSING');
@@ -253,10 +253,19 @@ describe('audio', () => {
     expect(r.storyboard!.scenes.map((s) => s.audio?.src ?? null)).toEqual(['audio/voice/intro.mp3', 'audio/outside.mp3', null]);
   });
 
+  it('gives distinct URLs to flattened files that share a basename', () => {
+    const r = compile(
+      mutate(['id: baseline', 'id: baseline\naudio: ../voice-a/intro.mp3'], ['id: add-worker', 'id: add-worker\naudio: ../voice-b/intro.mp3']),
+      { planPath, fileExists: () => true },
+    );
+    expect(r.storyboard!.scenes.map((s) => s.audio?.src ?? null)).toEqual(['audio/intro.mp3', 'audio/intro-2.mp3', null]);
+    expect(r.audioAssets.map((a) => a.absPath)).toEqual([path.resolve('/plans/voice-a/intro.mp3'), path.resolve('/plans/voice-b/intro.mp3')]);
+  });
+
   it('marks missing audio and warns per scene', () => {
     const r = compile(withAudio(), { planPath, fileExists: () => false });
     expect(r.ok).toBe(true);
-    expect(r.storyboard!.scenes[0].audio).toEqual({ src: 'audio/scene-01.mp3', exists: false });
+    expect(r.storyboard!.scenes[0].audio).toEqual({ src: 'audio/scene-01.mp3', ref: 'scene-01.mp3', exists: false });
     expect(r.warnings.filter((w) => w.code === 'W_AUDIO_MISSING')).toHaveLength(2);
     expect(r.audioAssets).toHaveLength(1);
   });

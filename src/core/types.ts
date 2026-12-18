@@ -178,7 +178,8 @@ export interface Scene {
   phase: Phase;
   claimStatus: ClaimStatus;
   durationSec: number;
-  audio: { src: string; exists: boolean } | null;
+  /** src is the bundle URL; ref is the path as authored in the plan, relative to audio_base_path. */
+  audio: { src: string; ref: string; exists: boolean } | null;
   camera: { preset: CameraPreset; focusNodes: string[] };
   nodeStates: Record<string, NodeState>;
   flowStates: Record<string, FlowState>;
@@ -188,7 +189,7 @@ export interface Scene {
   /** Per-scene tooltip text by node id. Overrides the node description in this scene. */
   tooltips: Record<string, string>;
   view: SceneView;
-  /** Live screen preset for this scene. Carries forward; null uses each part's own preset. */
+  /** Live screen preset for this scene. Carries forward; null uses the screen parts' shared preset. */
   screenPreset: ScreenPreset | null;
   deltas: StateDelta[];
   script: string[];

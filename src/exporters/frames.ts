@@ -42,7 +42,8 @@ export async function renderFrames(
   const written: string[] = [];
   try {
     const page = await browser.newPage({ viewport: { width: FRAME_WIDTH, height: FRAME_HEIGHT }, deviceScaleFactor: 1 });
-    const url = `${pathToFileURL(path.join(webDir, 'index.html')).href}#scene=1&mode=playback&panel=0`;
+    // Paused with narration off: playback must not advance to the next scene while visuals settle.
+    const url = `${pathToFileURL(path.join(webDir, 'index.html')).href}#scene=1&mode=playback&panel=0&paused=1&narration=0`;
     await page.goto(url);
     await page.waitForFunction(() => {
       const m = (window as unknown as { __mockitup?: { storyboard?: unknown } }).__mockitup;
