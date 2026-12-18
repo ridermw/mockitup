@@ -564,8 +564,12 @@ function setPlaying(p: boolean) {
   world?.sim.setPlaying(p);
   if (state.mode === 'playback') {
     if (p) {
-      if (audioActive) el.audio.play().catch(() => (audioActive = false));
-      else if (engine === 'speech' && speechStarted && !speechEnded) speech()?.resume();
+      if (audioActive) {
+        const token = speechToken;
+        el.audio.play().catch(() => {
+          if (token === speechToken) audioActive = false;
+        });
+      } else if (engine === 'speech' && speechStarted && !speechEnded) speech()?.resume();
       else startSceneAudio();
     } else {
       el.audio.pause();
@@ -651,9 +655,15 @@ function startSceneAudio() {
     el.audio.src = sc.audio.src.split('/').map(encodeURIComponent).join('/');
     el.audio.volume = state.volume;
     el.audio.muted = state.muted;
+    // Loading a new src resets playbackRate to defaultPlaybackRate, so set both.
+    el.audio.defaultPlaybackRate = el.audio.playbackRate = state.speed;
     audioActive = true;
     engine = 'audio';
+    // stopAudio() bumps speechToken, so a later scene change marks this request as stale.
+    const token = speechToken;
     el.audio.play().catch(() => {
+      // A stale request was aborted by a scene change: leave the new scene's audio alone.
+      if (token !== speechToken) return;
       // Autoplay can be blocked. The scene then falls back to the duration timer.
       audioActive = false;
       engine = 'silent';
@@ -668,7 +678,8 @@ function startSceneAudio() {
   const token = ++speechToken;
   const u = new SpeechSynthesisUtterance(text);
   const estSec = (sc.wordCount / 150) * 60;
-  u.rate = Math.min(1.5, Math.max(1, estSec / (sc.durationSec * 0.9)));
+  // The scene clock runs at state.speed, so the voice does too; otherwise 2x would cut it off at the 1.5x cap.
+  u.rate = Math.min(10, Math.max(0.1, Math.min(1.5, Math.max(1, estSec / (sc.durationSec * 0.9))) * state.speed));
   u.volume = state.volume;
   u.lang = 'en-US';
   speechStarted = false;
@@ -1009,6 +1020,7 @@ el.volume.addEventListener('input', () => {
 el.speed.addEventListener('change', () => {
   state.speed = Number(el.speed.value);
   world?.sim.setSpeed(state.speed);
+  el.audio.defaultPlaybackRate = el.audio.playbackRate = state.speed;
 });
 for (const [tab, btn] of [
   ['script', el.tabScript],
