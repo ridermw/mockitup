@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.mockitup-cache/
+*.log
+.DS_Store
+out/
+.impeccable/
